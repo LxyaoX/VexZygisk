@@ -3,6 +3,7 @@
 */
 
 #include "remote_csoloader.h"
+#include "elf_util.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -186,6 +187,7 @@ struct elf_dyn_info {
   size_t init_array_sz;
 
   char *strtab;
+  uint8_t *symtab;
   size_t needed_count;
   size_t *needed_str_offsets;
 };
@@ -194,6 +196,7 @@ static void elf_dyn_info_destroy(struct elf_dyn_info *info) {
   if (!info) return;
 
   free(info->strtab);
+  free(info->symtab);
   free(info->needed_str_offsets);
   memset(info, 0, sizeof(*info));
 }
@@ -389,13 +392,22 @@ static bool elf_load_dyn_info(int fd, const ElfW(Ehdr) *eh, const ElfW(Phdr) *ph
                   values) far longer than any real symbol table warrants. */
         #define ELF_DYN_WALK_LIMIT 0x1000000u
 
-        for (uint32_t b = 0; b < nbuckets && b < ELF_DYN_WALK_LIMIT; b++) {
-          uint32_t bucket_val;
-
-          if (!read_exact_offset(fd, &bucket_val, sizeof(bucket_val), buckets_off + (off_t)(b * 4)))
-            break;
-
-          if (bucket_val > max_bucket) max_bucket = bucket_val;
+        uint32_t clamped_buckets = nbuckets < ELF_DYN_WALK_LIMIT ? nbuckets : ELF_DYN_WALK_LIMIT;
+        if (clamped_buckets > 0 && clamped_buckets <= 65536u) {
+          uint32_t *buckets = (uint32_t *)malloc((size_t)clamped_buckets * sizeof(uint32_t));
+          if (buckets && read_exact_offset(fd, buckets, (size_t)clamped_buckets * sizeof(uint32_t), buckets_off)) {
+            for (uint32_t b = 0; b < clamped_buckets; b++) {
+              if (buckets[b] > max_bucket) max_bucket = buckets[b];
+            }
+          }
+          free(buckets);
+        } else {
+          for (uint32_t b = 0; b < clamped_buckets; b++) {
+            uint32_t bucket_val;
+            if (!read_exact_offset(fd, &bucket_val, sizeof(bucket_val), buckets_off + (off_t)(b * 4)))
+              break;
+            if (bucket_val > max_bucket) max_bucket = bucket_val;
+          }
         }
 
         if (max_bucket >= symoffset) {
@@ -424,6 +436,18 @@ static bool elf_load_dyn_info(int fd, const ElfW(Ehdr) *eh, const ElfW(Phdr) *ph
     }
   }
 
+  if (out->nsyms > 0 && out->nsyms <= 65536u && out->syment >= sizeof(ElfW(Sym))) {
+    size_t symtab_bytes = out->nsyms * out->syment;
+    uint8_t *buf = (uint8_t *)malloc(symtab_bytes);
+    if (buf) {
+      if (read_exact_offset(fd, buf, symtab_bytes, out->symtab_off)) {
+        out->symtab = buf;
+      } else {
+        free(buf);
+      }
+    }
+  }
+
   success = true;
 
 cleanup:
@@ -433,11 +457,20 @@ cleanup:
   return success;
 }
 
-/* INFO: Look up a symbol by name in the dynamic symbol table. */
+static bool read_dynsym_entry(int fd, const struct elf_dyn_info *info, size_t idx, ElfW(Sym) *out) {
+  if (info->symtab != NULL && idx < info->nsyms) {
+    memcpy(out, info->symtab + idx * info->syment, sizeof(*out));
+
+    return true;
+  }
+
+  return read_exact_offset(fd, out, sizeof(*out), info->symtab_off + (off_t)(idx * info->syment));
+}
+
 static bool find_dynsym_value(int fd, const struct elf_dyn_info *info, const char *sym_name, ElfW(Addr) *out_value) {
   for (size_t i = 0; i < info->nsyms; i++) {
     ElfW(Sym) sym;
-    if (!read_exact_offset(fd, &sym, sizeof(sym), info->symtab_off + (off_t)(i * info->syment)))
+    if (!read_dynsym_entry(fd, info, i, &sym))
       break;
 
     if (sym.st_name == 0 || sym.st_name >= info->strsz) continue;
@@ -458,14 +491,35 @@ static bool find_dynsym_value(int fd, const struct elf_dyn_info *info, const cha
 #define ELF_R_TYPE ELF64_R_TYPE
 #define ELF_R_SYM ELF64_R_SYM
 
-/* INFO: Resolve a symbol address - either local or from DT_NEEDED libraries. */
+struct needed_lib_cache {
+  const char *path;
+  ElfImg *img;
+  uintptr_t remote_base;
+  uintptr_t local_base;
+  bool use_local_base;
+};
+
+static const struct map_entry *find_map_by_path_or_base(const struct maps_info *map, const char *path) {
+  const char *base = position_after(path, '/');
+  const struct map_entry *fallback = NULL;
+
+  for (size_t i = 0; i < map->length; i++) {
+    const struct map_entry *m = &map->maps[i];
+    if (!m->path || m->offset != 0) continue;
+    if (strcmp(m->path, path) == 0) return m;
+    if (!fallback && strcmp(position_after(m->path, '/'), base) == 0) fallback = m;
+  }
+
+  return fallback;
+}
+
 static bool resolve_symbol_addr(int fd, const struct elf_dyn_info *info,
                                 struct maps_info *local_map, struct maps_info *remote_map,
-                                const char *const *needed_paths, uintptr_t load_bias,
+                                const struct needed_lib_cache *needed, uintptr_t load_bias,
                                 size_t sym_idx, uintptr_t *out_addr) {
   ElfW(Sym) sym;
 
-  if (!read_exact_offset(fd, &sym, sizeof(sym), info->symtab_off + (off_t)(sym_idx * info->syment)))
+  if (!read_dynsym_entry(fd, info, sym_idx, &sym))
     return false;
 
   /* INFO: Defined symbol - use load_bias + value */
@@ -490,12 +544,23 @@ static bool resolve_symbol_addr(int fd, const struct elf_dyn_info *info,
     return true;
   }
 
-  /* INFO: Search in DT_NEEDED libraries */
   for (size_t i = 0; i < info->needed_count; i++) {
-    const char *mod_path = needed_paths ? needed_paths[i] : NULL;
-    if (!mod_path) continue;
+    if (!needed || !needed[i].path) continue;
 
-    void *addr = find_func_addr(local_map, remote_map, mod_path, name);
+    if (needed[i].img != NULL) {
+      ElfW(Addr) s = getSymbAddress(needed[i].img, name);
+      if (s != 0) {
+        *out_addr = needed[i].use_local_base
+                        ? needed[i].remote_base + ((uintptr_t)s - needed[i].local_base)
+                        : (uintptr_t)s;
+
+        return true;
+      }
+
+      continue;
+    }
+
+    void *addr = find_func_addr(local_map, remote_map, needed[i].path, name);
     if (addr) {
       *out_addr = (uintptr_t)addr;
 
@@ -530,40 +595,57 @@ static bool write_remote_addr(int pid, uintptr_t addr, ElfW(Addr) value) {
   return write_proc(pid, addr, &value, sizeof(value)) == (ssize_t)sizeof(value);
 }
 
-/* INFO: Process RELA-format relocations from a given offset/size. */
 static bool apply_rela_section(int pid, int fd, const struct elf_dyn_info *info,
                                struct maps_info *local_map, struct maps_info *remote_map,
-                               const char *const *needed_paths, uintptr_t load_bias,
+                               const struct needed_lib_cache *needed, uintptr_t load_bias,
                                off_t rela_off, size_t rela_sz) {
   size_t count = rela_sz / sizeof(ElfW(Rela));
+  if (count == 0) return true;
 
+  size_t table_bytes = count * sizeof(ElfW(Rela));
+  ElfW(Rela) *table = (ElfW(Rela) *)malloc(table_bytes);
+  if (!table || !read_exact_offset(fd, table, table_bytes, rela_off)) {
+    free(table);
+
+    return false;
+  }
+
+  bool ok = true;
   for (size_t i = 0; i < count; i++) {
-    ElfW(Rela) r;
-    if (!read_exact_offset(fd, &r, sizeof(r), rela_off + (off_t)(i * sizeof(r)))) return false;
-
-    unsigned type = (unsigned)ELF_R_TYPE(r.r_info);
-    unsigned sym = (unsigned)ELF_R_SYM(r.r_info);
-    uintptr_t target = (uintptr_t)load_bias + (uintptr_t)r.r_offset;
+    const ElfW(Rela) *r = &table[i];
+    unsigned type = (unsigned)ELF_R_TYPE(r->r_info);
+    unsigned sym = (unsigned)ELF_R_SYM(r->r_info);
+    uintptr_t target = (uintptr_t)load_bias + (uintptr_t)r->r_offset;
     ElfW(Addr) value = 0;
 
     if (type == R_AARCH64_RELATIVE) {
-      value = (ElfW(Addr))load_bias + (ElfW(Addr))r.r_addend;
+      value = (ElfW(Addr))load_bias + (ElfW(Addr))r->r_addend;
     } else if (type == R_AARCH64_GLOB_DAT || type == R_AARCH64_JUMP_SLOT || type == R_AARCH64_ABS64) {
       uintptr_t sym_addr = 0;
-      if (!resolve_symbol_addr(fd, info, local_map, remote_map, needed_paths, load_bias, sym, &sym_addr))
-        return false;
+      if (!resolve_symbol_addr(fd, info, local_map, remote_map, needed, load_bias, sym, &sym_addr)) {
+        ok = false;
 
-      value = sym_addr ? (ElfW(Addr))sym_addr + (ElfW(Addr))r.r_addend : 0;
+        break;
+      }
+
+      value = sym_addr ? (ElfW(Addr))sym_addr + (ElfW(Addr))r->r_addend : 0;
     } else {
       LOGE("Unsupported AArch64 RELA type %u", type);
+      ok = false;
 
-      return false;
+      break;
     }
 
-    if (!write_remote_addr(pid, target, value)) return false;
+    if (!write_remote_addr(pid, target, value)) {
+      ok = false;
+
+      break;
+    }
   }
 
-  return true;
+  free(table);
+
+  return ok;
 }
 
 /* INFO: Process REL-format relocations from a given offset/size.
@@ -574,10 +656,10 @@ static bool apply_rela_section(int pid, int fd, const struct elf_dyn_info *info,
          would be worse than failing the load. */
 static bool apply_rel_section(int pid, int fd, const struct elf_dyn_info *info,
                               struct maps_info *local_map, struct maps_info *remote_map,
-                              const char *const *needed_paths, uintptr_t load_bias,
+                              const struct needed_lib_cache *needed, uintptr_t load_bias,
                               off_t rel_off, size_t rel_sz) {
   (void) pid; (void) fd; (void) info; (void) local_map; (void) remote_map;
-  (void) needed_paths; (void) load_bias; (void) rel_off; (void) rel_sz;
+  (void) needed; (void) load_bias; (void) rel_off; (void) rel_sz;
 
   LOGE("Unsupported REL relocation on this arch");
 
@@ -586,26 +668,26 @@ static bool apply_rel_section(int pid, int fd, const struct elf_dyn_info *info,
 
 static bool apply_relocations(int pid, int fd, const struct elf_dyn_info *info,
                               struct maps_info *local_map, struct maps_info *remote_map,
-                              const char *const *needed_paths, uintptr_t load_bias) {
+                              const struct needed_lib_cache *needed, uintptr_t load_bias) {
   /* INFO: Process RELA section */
   if (info->rela_sz && info->rela_off) {
-    if (!apply_rela_section(pid, fd, info, local_map, remote_map, needed_paths, load_bias, info->rela_off, info->rela_sz))
+    if (!apply_rela_section(pid, fd, info, local_map, remote_map, needed, load_bias, info->rela_off, info->rela_sz))
       return false;
   }
 
   /* INFO: Process REL section */
   if (info->rel_sz && info->rel_off) {
-    if (!apply_rel_section(pid, fd, info, local_map, remote_map, needed_paths, load_bias, info->rel_off, info->rel_sz))
+    if (!apply_rel_section(pid, fd, info, local_map, remote_map, needed, load_bias, info->rel_off, info->rel_sz))
       return false;
   }
 
   /* INFO: Process JMPREL section (PLT relocations) - uses same format as RELA/REL */
   if (info->jmprel_sz && info->jmprel_off) {
     if (info->pltrel_type == DT_RELA) {
-      if (!apply_rela_section(pid, fd, info, local_map, remote_map, needed_paths, load_bias, info->jmprel_off, info->jmprel_sz))
+      if (!apply_rela_section(pid, fd, info, local_map, remote_map, needed, load_bias, info->jmprel_off, info->jmprel_sz))
         return false;
     } else if (info->pltrel_type == DT_REL) {
-      if (!apply_rel_section(pid, fd, info, local_map, remote_map, needed_paths, load_bias, info->jmprel_off, info->jmprel_sz))
+      if (!apply_rel_section(pid, fd, info, local_map, remote_map, needed, load_bias, info->jmprel_off, info->jmprel_sz))
         return false;
     } else {
       LOGE("Unknown DT_PLTREL type %d", info->pltrel_type);
@@ -738,7 +820,7 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
   uintptr_t load_bias = 0;
   uintptr_t syscall_gadget = 0;
   ElfW(Addr) entry_value = 0;
-  const char **needed_paths = NULL;
+  struct needed_lib_cache *needed = NULL;
   struct elf_dyn_info dinfo;
   bool success = false;
   long args[6];
@@ -939,25 +1021,41 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
   }
 
   if (dinfo.needed_count) {
-    needed_paths = (const char **)calloc(dinfo.needed_count, sizeof(char *));
-    if (!needed_paths) {
-      LOGE("Failed to allocate memory for needed paths");
+    needed = (struct needed_lib_cache *)calloc(dinfo.needed_count, sizeof(*needed));
+    if (!needed) {
+      LOGE("Failed to allocate memory for needed library cache");
 
       goto cleanup;
     }
 
     for (size_t i = 0; i < dinfo.needed_count; i++) {
       size_t off = dinfo.needed_str_offsets[i];
-
       if (off >= dinfo.strsz) continue;
 
       const char *soname = &dinfo.strtab[off];
-      needed_paths[i] = find_remote_module_path(remote_map, soname);
+      const char *remote_path_str = find_remote_module_path(remote_map, soname);
+      if (!remote_path_str) continue;
+
+      needed[i].path = remote_path_str;
+
+      const struct map_entry *re = find_map_by_path_or_base(remote_map, remote_path_str);
+      if (!re) continue;
+
+      const struct map_entry *le = find_map_by_path_or_base(local_map, remote_path_str);
+      needed[i].remote_base = (uintptr_t)re->start;
+
+      if (le && le->path && re->path && strcmp(le->path, re->path) == 0) {
+        needed[i].local_base = (uintptr_t)le->start;
+        needed[i].use_local_base = true;
+        needed[i].img = ElfImg_create(le->path, (void *)needed[i].local_base);
+      } else if (re->path) {
+        needed[i].use_local_base = false;
+        needed[i].img = ElfImg_create(re->path, (void *)needed[i].remote_base);
+      }
     }
   }
 
-  /* INFO: Apply all relocations */
-  if (!apply_relocations(pid, fd, &dinfo, local_map, remote_map, needed_paths, load_bias)) {
+  if (!apply_relocations(pid, fd, &dinfo, local_map, remote_map, needed, load_bias)) {
     LOGE("Failed to apply relocations");
 
     goto cleanup;
@@ -1014,7 +1112,12 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
       remote_syscall(pid, regs, syscall_gadget, SYS_munmap, args, 2);
     }
 
-    free((void *)needed_paths);
+    if (needed) {
+      for (size_t i = 0; i < dinfo.needed_count; i++) {
+        if (needed[i].img) ElfImg_destroy(needed[i].img);
+      }
+      free(needed);
+    }
     elf_dyn_info_destroy(&dinfo);
     free(phdr);
     close(fd);
