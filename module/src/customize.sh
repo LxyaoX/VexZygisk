@@ -84,7 +84,12 @@ fi
 #         installer is replacing the file can leave a half-read copy behind.
 if [ "$BOOTMODE" ]; then
   tracer=/data/adb/modules/rezygisk/bin/zygisk-ptrace64
-  [ -f "$tracer" ] && "$tracer" ctl exit >/dev/null 2>&1
+  if [ -f "$tracer" ]; then
+    "$tracer" ctl exit >/dev/null 2>&1 || true
+    if pidof zygisk-ptrace64 >/dev/null 2>&1; then
+      sleep 1
+    fi
+  fi
 
   killall -9 zygisk-ptrace64 >/dev/null 2>&1 || true
 fi
@@ -152,10 +157,10 @@ chmod +x "$MODPATH/uninstall.sh" "$MODPATH/action.sh"
 
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 
-mkdir "$MODPATH/bin"
+mkdir -p "$MODPATH/bin"
 
 ui_print "- Extracting arm64-v8a libraries"
-mkdir "$MODPATH/lib64"
+mkdir -p "$MODPATH/lib64"
 
 extract "$ZIPFILE" "bin/arm64-v8a/zygiskd" "$MODPATH/bin" true
 mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"

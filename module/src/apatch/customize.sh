@@ -66,7 +66,12 @@ extract "$ZIPFILE" 'sepolicy.rule' "$TMPDIR"
 #         installer is replacing the file can leave a half-read copy behind.
 if [ "$BOOTMODE" ]; then
   tracer=/data/adb/modules/rezygisk/bin/zygisk-ptrace64
-  [ -f "$tracer" ] && "$tracer" ctl exit >/dev/null 2>&1
+  if [ -f "$tracer" ]; then
+    "$tracer" ctl exit >/dev/null 2>&1 || true
+    if pidof zygisk-ptrace64 >/dev/null 2>&1; then
+      sleep 1
+    fi
+  fi
 
   killall -9 zygisk-ptrace64 >/dev/null 2>&1 || true
 fi
@@ -118,10 +123,10 @@ fi
 
 chmod +x "$MODPATH/uninstall.sh" "$MODPATH/action.sh"
 
-mkdir "$MODPATH/bin"
+mkdir -p "$MODPATH/bin"
 
 ui_print "- Extracting arm64-v8a libraries"
-mkdir "$MODPATH/lib64"
+mkdir -p "$MODPATH/lib64"
 
 extract "$ZIPFILE" "bin/arm64-v8a/zygiskd" "$MODPATH/bin" true
 mv "$MODPATH/bin/zygiskd" "$MODPATH/bin/zygiskd64"
@@ -132,3 +137,9 @@ mv "$MODPATH/bin/libzygisk_ptrace.so" "$MODPATH/bin/zygisk-ptrace64"
 ui_print "- Setting permissions"
 set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
 set_perm_recursive "$MODPATH/lib64" 0 0 0755 0644 u:object_r:system_lib_file:s0
+
+HUAWEI_MAPLE_ENABLED=$(getprop ro.maple.enable)
+if [ "$HUAWEI_MAPLE_ENABLED" = "1" ]; then
+  ui_print "- Add ro.maple.enable=0"
+  echo "ro.maple.enable=0" >>"$MODPATH/system.prop"
+fi
