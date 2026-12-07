@@ -202,6 +202,8 @@ bool rezygiskd_listener_init() {
     return false;
   }
 
+  unlink(ZYGISK_CONTROLLER_SOCKET);
+
   if (bind(monitor_sock_fd, (struct sockaddr *)&addr, (socklen_t)socklen) == -1) {
     PLOGE("bind socket");
 

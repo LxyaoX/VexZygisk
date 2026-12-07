@@ -43,6 +43,14 @@ fi
 #         its working directory, so the directory has to be set before it is
 #         started. A wrong working directory makes that exec fail, which the
 #         monitor reports as the daemon not running.
+TMP_PATH=/data/adb/rezygisk
+if [ ! -d "$TMP_PATH" ]; then
+  mkdir -p "$TMP_PATH"
+  chmod 555 "$TMP_PATH"
+  chcon u:object_r:system_file:s0 "$TMP_PATH" || true
+fi
+rm -f "$TMP_PATH/init_monitor"
+
 cd "$MODDIR"
 
 echo "VexZygisk: starting the monitor"

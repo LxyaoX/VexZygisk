@@ -80,11 +80,11 @@ fn defines(sym: &Elf64Sym, strings: &[u8], name: &[u8]) -> bool {
     let Some(rest) = strings.get(sym.st_name as usize..) else {
         return false;
     };
-    let Some(end) = rest.iter().position(|&byte| byte == 0) else {
+    let Some(candidate) = rest.get(..name.len()) else {
         return false;
     };
 
-    &rest[..end] == name
+    candidate == name && rest.get(name.len()) == Some(&0)
 }
 
 /// The GNU hash lookup, `.gnu.hash`.

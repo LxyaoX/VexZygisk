@@ -39,6 +39,7 @@ static inline bool amethod_init(JNIEnv *env) {
 
   jclass throwable = (*env)->FindClass(env, "java/lang/Throwable");
   if (!throwable) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     LOGE("Failed to find Throwable");
 
     if (clazz) (*env)->DeleteLocalRef(env, clazz);
@@ -48,6 +49,7 @@ static inline bool amethod_init(JNIEnv *env) {
 
   jclass clz = (*env)->FindClass(env, "java/lang/Class");
   if (!clz) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     LOGE("Failed to find Class");
 
     if (clazz) (*env)->DeleteLocalRef(env, clazz);
@@ -59,10 +61,8 @@ static inline bool amethod_init(JNIEnv *env) {
   jmethodID get_declared_constructors = (*env)->GetMethodID(env, clz, "getDeclaredConstructors", "()[Ljava/lang/reflect/Constructor;");
   (*env)->DeleteLocalRef(env, clz);
 
-  /* INFO: Calling with a NULL jmethodID is undefined behaviour and would
-            take the zygote down; bail into the FromReflectedMethod path
-            instead. */
   if (get_declared_constructors == NULL) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     LOGE("Failed to find Class.getDeclaredConstructors");
 
     if (clazz) (*env)->DeleteLocalRef(env, clazz);
@@ -73,7 +73,8 @@ static inline bool amethod_init(JNIEnv *env) {
 
   jobjectArray constructors = (jobjectArray)(*env)->CallObjectMethod(env, throwable, get_declared_constructors);
   (*env)->DeleteLocalRef(env, throwable);
-  if (!constructors || (*env)->GetArrayLength(env, constructors) < 2) {
+  if ((*env)->ExceptionCheck(env) || !constructors || (*env)->GetArrayLength(env, constructors) < 2) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     LOGE("Throwable has less than 2 constructors");
 
     if (clazz) (*env)->DeleteLocalRef(env, clazz);
@@ -84,6 +85,15 @@ static inline bool amethod_init(JNIEnv *env) {
 
   jobject first_ctor = (*env)->GetObjectArrayElement(env, constructors, 0);
   jobject second_ctor = (*env)->GetObjectArrayElement(env, constructors, 1);
+  if ((*env)->ExceptionCheck(env) || !first_ctor || !second_ctor) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (first_ctor) (*env)->DeleteLocalRef(env, first_ctor);
+    if (second_ctor) (*env)->DeleteLocalRef(env, second_ctor);
+    (*env)->DeleteLocalRef(env, constructors);
+    if (clazz) (*env)->DeleteLocalRef(env, clazz);
+
+    return false;
+  }
 
   uintptr_t first = (uintptr_t)amethod_from_reflected_method(env, first_ctor);
   uintptr_t second = (uintptr_t)amethod_from_reflected_method(env, second_ctor);
@@ -93,7 +103,7 @@ static inline bool amethod_init(JNIEnv *env) {
   (*env)->DeleteLocalRef(env, constructors);
   if (clazz) (*env)->DeleteLocalRef(env, clazz);
 
-  size_t art_method_size = second - first;
+  size_t art_method_size = second > first ? second - first : first - second;
   LOGD("ArtMethod size: %zu", art_method_size);
 
   /* INFO: The two subtractions below have to stay inside the object, so two
