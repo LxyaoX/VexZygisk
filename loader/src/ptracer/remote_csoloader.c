@@ -35,6 +35,11 @@ static uintptr_t page_end(uintptr_t addr, size_t page_size) {
   return ALIGN_DOWN(addr + page_size - 1, page_size);
 }
 
+/* Linux raw syscalls return -errno in [-4095, -1] rather than MAP_FAILED. */
+static bool is_remote_syscall_err(long ret) {
+  return ret < 0 && ret >= -4095;
+}
+
 /* INFO: Every structure read here has to arrive whole: a truncated library
          would feed the GNU hash walk stale bytes and spin on them forever. */
 static bool read_exact_offset(int fd, void *buf, size_t len, off_t off) {
@@ -508,7 +513,7 @@ static bool resolve_symbol_addr(int fd, const struct elf_dyn_info *info,
     LOGD("Trying to resolve %s from main executable as: %s", name, linker_dl_symbol);
 
     /* INFO: Special-case dlsym since some old devices don't have libdl.so loaded to resolve it from. */
-    void *addr = find_func_addr(local_map, remote_map, "/system/bin/linker64", linker_dl_symbol);
+    void *addr = find_func_addr(local_map, remote_map, "linker64", linker_dl_symbol);
     if (addr) {
       *out_addr = (uintptr_t)addr;
 
@@ -661,6 +666,13 @@ static void run_init_functions(int pid, struct user_regs_struct *regs,
     LOGD("calling DT_INIT at %p", (void *)fn);
 
     remote_call(pid, regs, fn, (uintptr_t)return_addr, NULL, 0);
+    bool faulted = (uintptr_t)regs->REG_IP != (uintptr_t)return_addr;
+    *regs = saved;
+    if (faulted) {
+      LOGE("DT_INIT faulted, skipping remaining initializers");
+
+      return;
+    }
   }
 
   for (size_t i = 0; i < count; i++) {
@@ -675,17 +687,19 @@ static void run_init_functions(int pid, struct user_regs_struct *regs,
 
     if (!fn_value) continue;
 
-    /* INFO: The RELATIVE relocations already biased these entries; adding
-             load_bias again would land outside the mapping. */
+    /* RELATIVE relocations already biased these entries. */
     uintptr_t fn = (uintptr_t)fn_value;
 
     LOGD("calling DT_INIT_ARRAY[%zu] at %p", i, (void *)fn);
 
     remote_call(pid, regs, fn, (uintptr_t)return_addr, NULL, 0);
-
-    /* INFO: Back to the pre-call register set, so the next constructor starts
-             from the same stack pointer instead of the callee's leftovers. */
+    bool faulted = (uintptr_t)regs->REG_IP != (uintptr_t)return_addr;
     *regs = saved;
+    if (faulted) {
+      LOGE("DT_INIT_ARRAY[%zu] faulted, stopping initializers", i);
+
+      break;
+    }
   }
 
   *regs = saved;
@@ -799,14 +813,13 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
   args[4] = -1;
   args[5] = 0;
 
-  remote_base = (uintptr_t)remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
-  if (!remote_base || remote_base == (uintptr_t)MAP_FAILED) {
-    LOGE("remote mmap reserve failed: %p", (void *)remote_base);
-
-    remote_base = 0;
+  long reserve_ret = remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
+  if (reserve_ret == 0 || is_remote_syscall_err(reserve_ret)) {
+    LOGE("remote mmap reserve failed: %ld", reserve_ret);
 
     goto cleanup;
   }
+  remote_base = (uintptr_t)reserve_ret;
 
   if (remote_base < min_addr) {
     LOGE("remote mmap reserve returned low base %p (< %p)", (void *)remote_base, (void *)min_addr);
@@ -853,9 +866,9 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
       args[4] = remote_fd;
       args[5] = (long)file_page_offset;
 
-      uintptr_t seg_map = (uintptr_t)remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
-      if (!seg_map || seg_map == (uintptr_t)MAP_FAILED) {
-        LOGE("remote mmap file-backed segment failed for phdr %d", i);
+      long seg_ret = remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
+      if (seg_ret == 0 || is_remote_syscall_err(seg_ret)) {
+        LOGE("remote mmap file-backed segment failed for phdr %d: %ld", i, seg_ret);
 
         goto cleanup;
       }
@@ -885,9 +898,9 @@ bool remote_csoloader_load_and_resolve_entry(int pid, struct user_regs_struct *r
       args[4] = -1;
       args[5] = 0;
 
-      uintptr_t bss_map = (uintptr_t)remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
-      if (!bss_map || bss_map == (uintptr_t)MAP_FAILED) {
-        LOGE("remote mmap bss segment failed for phdr %d", i);
+      long bss_ret = remote_syscall(pid, regs, syscall_gadget, SYS_mmap, args, 6);
+      if (bss_ret == 0 || is_remote_syscall_err(bss_ret)) {
+        LOGE("remote mmap bss segment failed for phdr %d: %ld", i, bss_ret);
 
         goto cleanup;
       }

@@ -102,6 +102,9 @@ static bool inject_on_main(int pid, const char *lib_path, uintptr_t libc_init_ta
   if (!map) {
     LOGE("Failed to parse remote maps after GOT break");
 
+    backup.REG_IP = (long)libc_init_target;
+    set_regs(pid, &backup);
+
     return false;
   }
 
@@ -110,17 +113,20 @@ static bool inject_on_main(int pid, const char *lib_path, uintptr_t libc_init_ta
     LOGE("Failed to parse local maps");
 
     free_maps(map);
+    backup.REG_IP = (long)libc_init_target;
+    set_regs(pid, &backup);
 
     return false;
   }
 
   void *libc_return_addr = find_module_return_addr(map, "libc.so");
-
   if (!libc_return_addr) {
     LOGE("Failed to find a return address in the target");
 
     free_maps(local_map);
     free_maps(map);
+    backup.REG_IP = (long)libc_init_target;
+    set_regs(pid, &backup);
 
     return false;
   }
@@ -212,10 +218,20 @@ bool trace_zygote(int pid, bool exit_kill) {
   WAIT_OR_DIE;
 
   kill(pid, SIGCONT);
-  ptrace(PTRACE_SYSCALL, pid, 0, 0);
+  if (ptrace(PTRACE_SYSCALL, pid, 0, 0) == -1) {
+    PLOGE("PTRACE_SYSCALL");
+    ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
+
+    return false;
+  }
 
   int syscall_stop_status;
-  wait_for_ptrace_syscall_stop(pid, &syscall_stop_status);
+  if (!wait_for_ptrace_syscall_stop(pid, &syscall_stop_status)) {
+    LOGE("Failed to reach initial syscall stop");
+    ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
+
+    return false;
+  }
 
   uintptr_t libc_init_got_slot = 0, libc_init_resolved = 0;
   if (!wait_linker_ready(pid, &libc_init_resolved, &libc_init_got_slot)) {
@@ -238,6 +254,7 @@ bool trace_zygote(int pid, bool exit_kill) {
     char *lib_path = ZYGISK_LOADER_LIB;
     if (!inject_on_main(pid, lib_path, libc_init_resolved, libc_init_got_slot)) {
       LOGE("failed to inject");
+      ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
 
       return false;
     }

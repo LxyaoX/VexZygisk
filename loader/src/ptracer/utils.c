@@ -144,19 +144,21 @@ void *find_module_return_addr(struct maps_info *map, const char *suffix) {
            Android "libdl.so" also appears as "libdl.so.1", and matching that
            would hand back the wrong image. */
 static const struct map_entry *find_module_entry(const struct maps_info *map, const char *file) {
+  const char *file_base = position_after(file, '/');
+  const struct map_entry *basename_match = NULL;
+
   for (size_t i = 0; i < map->length; i++) {
     const struct map_entry *m = &map->maps[i];
-    const char *base_name;
-
     if (!m->path || m->offset != 0) continue;
 
-    base_name = position_after(m->path, '/');
-    if (strcmp(base_name, file) != 0 && strcmp(m->path, file) != 0) continue;
+    if (strcmp(m->path, file) == 0) return m;
 
-    return m;
+    if (basename_match == NULL && strcmp(position_after(m->path, '/'), file_base) == 0) {
+      basename_match = m;
+    }
   }
 
-  return NULL;
+  return basename_match;
 }
 
 /* INFO: The symbol is looked up in the image the local process has `module`
@@ -180,58 +182,56 @@ static const struct map_entry *find_module_entry(const struct maps_info *map, co
            dlopen() by soname is the fallback, for a module that was mapped from
            something without a path on disk. */
 void *find_func_addr(struct maps_info *local_info, struct maps_info *remote_info, const char *module, const char *func) {
-  const struct map_entry *local_entry = find_module_entry(local_info, module);
   const struct map_entry *remote_entry = find_module_entry(remote_info, module);
-
-  if (local_entry == NULL || remote_entry == NULL) {
-    LOGE("module %s is not mapped in the %s", module, local_entry == NULL ? "tracer" : "target");
+  if (remote_entry == NULL) {
+    LOGE("module %s is not mapped in the target", module);
 
     return NULL;
   }
 
-  uintptr_t local_base = (uintptr_t)local_entry->start;
+  const struct map_entry *local_entry = find_module_entry(local_info, module);
   uintptr_t remote_base = (uintptr_t)remote_entry->start;
-  uintptr_t offset = 0;
+  uintptr_t addr = 0;
 
-  if (local_entry->path != NULL) {
+  /* Prefer the matching local image (safe for IFUNC), else parse the target's exact file on disk
+     (handles bootstrap vs APEX path mismatches between early-boot tracer and zygote). */
+  if (local_entry != NULL && local_entry->path != NULL &&
+      remote_entry->path != NULL && strcmp(local_entry->path, remote_entry->path) == 0) {
+    uintptr_t local_base = (uintptr_t)local_entry->start;
     ElfImg *mod = ElfImg_create(local_entry->path, (void *)local_base);
-
     if (mod != NULL) {
       ElfW(Addr) sym = getSymbAddress(mod, func);
-
-      if (sym != 0) offset = (uintptr_t)sym - local_base;
-
+      if (sym != 0) addr = remote_base + ((uintptr_t)sym - local_base);
+      ElfImg_destroy(mod);
+    }
+  } else if (remote_entry->path != NULL) {
+    ElfImg *mod = ElfImg_create(remote_entry->path, (void *)remote_base);
+    if (mod != NULL) {
+      ElfW(Addr) sym = getSymbAddress(mod, func);
+      if (sym != 0) addr = (uintptr_t)sym;
       ElfImg_destroy(mod);
     }
   }
 
-  if (offset == 0) {
-    void *lib = dlopen(module, RTLD_NOW);
-
+  if (addr == 0 && local_entry != NULL) {
+    uintptr_t local_base = (uintptr_t)local_entry->start;
+    void *lib = dlopen(position_after(module, '/'), RTLD_NOW);
     if (lib != NULL) {
       uintptr_t sym = (uintptr_t)dlsym(lib, func);
-
-      /* INFO: Only the handle is dropped. The libraries asked for here (libdl,
-                 libc) are already resident, so the reference count never
-                 reaches zero and the offset stays valid. */
       dlclose(lib);
-
-      if (sym != 0) offset = sym - local_base;
+      if (sym != 0) addr = remote_base + (sym - local_base);
     } else {
       LOGW("dlopen(%s) failed: %s", module, dlerror());
     }
   }
 
-  if (offset == 0) {
+  if (addr == 0) {
     LOGE("failed to find symbol %s in %s", func, module);
 
     return NULL;
   }
 
-  uintptr_t addr = remote_base + offset;
-
-  LOGD("found remote %s!%s at %p (offset %#zx, local base %p, remote base %p)", module, func,
-       (void *)addr, (size_t)offset, (void *)local_base, (void *)remote_base);
+  LOGD("found remote %s!%s at %p (remote base %p)", module, func, (void *)addr, (void *)remote_base);
 
   return (void *)addr;
 }
@@ -292,10 +292,22 @@ uintptr_t remote_call(int pid, struct user_regs_struct *regs, uintptr_t func_add
     return 0;
   }
 
-  ptrace(PTRACE_CONT, pid, 0, 0);
+  if (ptrace(PTRACE_CONT, pid, 0, 0) == -1) {
+    PLOGE("PTRACE_CONT");
 
-  int status;
+    return 0;
+  }
+
+  int status = 0;
   wait_for_trace(pid, &status, __WALL);
+  if (!WIFSTOPPED(status)) {
+    char status_str[64];
+    parse_status(status, status_str, sizeof(status_str));
+    LOGE("remote call target not stopped: %s", status_str);
+
+    return 0;
+  }
+
   if (!get_regs(pid, regs)) {
     LOGE("failed to get regs after call");
 
@@ -548,9 +560,17 @@ bool wait_linker_ready(int pid, uintptr_t *out_libc_init_resolved, uintptr_t *ou
   }
 
   bool found = false;
+  uintptr_t libc_exec_start = 0, libc_exec_end = 0;
   for (size_t i = 0; i < remote_map->length; i++) {
     const struct map_entry *m = &remote_map->maps[i];
-    if (!m->path || m->offset != 0 || !strstr(m->path, "app_process")) continue;
+    if (!m->path) continue;
+
+    if ((m->perms & PROT_EXEC) && strcmp(position_after(m->path, '/'), "libc.so") == 0) {
+      if (libc_exec_start == 0 || m->start < libc_exec_start) libc_exec_start = m->start;
+      if (m->end > libc_exec_end) libc_exec_end = m->end;
+    }
+
+    if (found || m->offset != 0 || !strstr(m->path, "app_process")) continue;
 
     uintptr_t bias = 0, got_off = 0;
     if (!find_jump_slot_got_offset(m->path, "__libc_init", &bias, &got_off)) {
@@ -562,10 +582,7 @@ bool wait_linker_ready(int pid, uintptr_t *out_libc_init_resolved, uintptr_t *ou
     }
 
     *out_libc_init_got_slot = ((uintptr_t)m->start - bias) + got_off;
-
     found = true;
-
-    break;
   }
 
   free_maps(remote_map);
@@ -581,6 +598,14 @@ bool wait_linker_ready(int pid, uintptr_t *out_libc_init_resolved, uintptr_t *ou
     LOGE("Failed to read initial value of __libc_init GOT slot at 0x%" PRIxPTR, *out_libc_init_got_slot);
 
     return false;
+  }
+
+  /* Linker already resolved __libc_init before we attached. */
+  if (libc_exec_start != 0 && initial_value >= libc_exec_start && initial_value < libc_exec_end) {
+    *out_libc_init_resolved = initial_value;
+    LOGI("__libc_init already resolved at 0x%" PRIxPTR " (pid %d)", initial_value, pid);
+
+    return true;
   }
 
   /* INFO: The loop below steps the target one syscall at a time until the
@@ -611,7 +636,8 @@ bool wait_linker_ready(int pid, uintptr_t *out_libc_init_resolved, uintptr_t *ou
 
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (now.tv_sec >= deadline.tv_sec) {
+    if (now.tv_sec > deadline.tv_sec ||
+        (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) {
       LOGE("Timed out waiting for __libc_init to resolve in pid %d", pid);
 
       return false;
@@ -694,6 +720,17 @@ bool wait_for_ptrace_syscall_stop(int pid, int *status) {
     }
 
     if (is_syscall_stop) return true;
+
+    /* Forward benign signal-delivery stops and keep stepping to the syscall stop. */
+    if (stop_event == 0 && (stop_sig == SIGCHLD || stop_sig == SIGCONT)) {
+      if (ptrace(PTRACE_SYSCALL, pid, 0, stop_sig) == -1) {
+        PLOGE("PTRACE_SYSCALL signal forward");
+
+        return false;
+      }
+
+      continue;
+    }
 
     char status_str[64];
     parse_status(*status, status_str, sizeof(status_str));
@@ -795,10 +832,13 @@ void parse_status(int status, char *buf, size_t len) {
   if (WIFEXITED(status)) {
     snprintf(buf + strlen(buf), len - strlen(buf), "exited with %d", WEXITSTATUS(status));
   } else if (WIFSIGNALED(status)) {
-    snprintf(buf + strlen(buf), len - strlen(buf), "signaled with %s(%d)", sigabbrev_np(WTERMSIG(status)), WTERMSIG(status));
+    int sig = WTERMSIG(status);
+    const char *name = sigabbrev_np(sig);
+    snprintf(buf + strlen(buf), len - strlen(buf), "signaled with %s(%d)", name ? name : "UNKNOWN", sig);
   } else if (WIFSTOPPED(status)) {
     int stop_sig = WSTOPSIG(status);
-    snprintf(buf + strlen(buf), len - strlen(buf), "stopped by signal %s (event: %s)", sigabbrev_np(stop_sig), parse_ptrace_event(status));
+    const char *name = sigabbrev_np(stop_sig);
+    snprintf(buf + strlen(buf), len - strlen(buf), "stopped by signal %s (event: %s)", name ? name : "UNKNOWN", parse_ptrace_event(status));
   } else {
     snprintf(buf + strlen(buf), len - strlen(buf), "unknown");
   }
