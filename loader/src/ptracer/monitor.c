@@ -89,7 +89,7 @@ static struct rezygiskd_status status = {
   .daemon_error_info = NULL
 };
 
-static int monitor_epoll_fd;
+static int monitor_epoll_fd = -1;
 static bool monitor_events_running = true;
 
 typedef void (*monitor_event_callback_t)(void);
@@ -131,9 +131,10 @@ void monitor_events_loop() {
   struct epoll_event events[2];
   while (monitor_events_running) {
     int nfds = epoll_wait(monitor_epoll_fd, events, 2, -1);
-    if (nfds == -1 && errno != EINTR) {
-      PLOGE("epoll_wait");
+    if (nfds == -1) {
+      if (errno == EINTR) continue;
 
+      PLOGE("epoll_wait");
       monitor_events_running = false;
 
       break;
@@ -163,7 +164,7 @@ void monitor_events_loop() {
   monitor_epoll_fd = -1;
 }
 
-static int monitor_sock_fd;
+static int monitor_sock_fd = -1;
 
 /* INFO: The monitor's own socket address, which the listener and a one-shot
          control sender both have to build. Only the path not fitting can fail,
@@ -316,8 +317,26 @@ static void dispatch_daemon_command(uint8_t cmd, struct monitor_dgram *dgram);
          hand. A read that fails partway leaves the lists empty rather than half
          filled: the status line says so instead of naming modules that were
          never delivered. */
+#define MONITOR_MODULES_MAX 4096u
+
 static void read_daemon_modules(uint32_t modules_len) {
   free_environment_information();
+  environment_information.modules_len = 0;
+
+  if (modules_len == 0) {
+    update_status(NULL);
+
+    return;
+  }
+
+  if (modules_len > MONITOR_MODULES_MAX) {
+    LOGE("VexZygiskd%s module count %u exceeds bound", MONITOR_ABI, modules_len);
+    free(environment_information.root_impl);
+    environment_information.root_impl = NULL;
+    update_status(NULL);
+
+    return;
+  }
 
   environment_information.modules_len = modules_len;
   environment_information.modules = calloc(modules_len, sizeof(struct daemon_module));
@@ -556,7 +575,8 @@ void rezygiskd_listener_callback() {
     struct monitor_dgram dgram;
     ssize_t got = monitor_recv_dgram(&dgram);
     if (got == -1) {
-      if (errno == EINTR || errno == EWOULDBLOCK) break;
+      if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) break;
 
       /* INFO: Any other error is permanent for this socket - continuing
                 would spin the monitor at 100% CPU on the same failure. The
@@ -742,7 +762,7 @@ static bool ensure_daemon_created() {
   return true;
 }
 
-static int sigchld_signal_fd;
+static int sigchld_signal_fd = -1;
 static struct signalfd_siginfo sigchld_fdsi;
 static int sigchld_status;
 
@@ -1072,13 +1092,15 @@ static void handle_init_event(int pid, long sigchld_status) {
   if (WIFSTOPPED(sigchld_status)) {
     if (WPTEVENT(sigchld_status) == 0) {
       if (WSTOPSIG(sigchld_status) != SIGSTOP && WSTOPSIG(sigchld_status) != SIGTSTP && WSTOPSIG(sigchld_status) != SIGTTIN && WSTOPSIG(sigchld_status) != SIGTTOU) {
-        LOGW("Injecting signal sent to init: %s %d", sigabbrev_np(WSTOPSIG(sigchld_status)), WSTOPSIG(sigchld_status));
+        const char *sig_name = sigabbrev_np(WSTOPSIG(sigchld_status));
+        LOGW("Injecting signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", WSTOPSIG(sigchld_status));
 
         ptrace(PTRACE_CONT, pid, 0, WSTOPSIG(sigchld_status));
 
         return;
       } else {
-        LOGW("Suppressing stop signal sent to init: %s %d", sigabbrev_np(WSTOPSIG(sigchld_status)), WSTOPSIG(sigchld_status));
+        const char *sig_name = sigabbrev_np(WSTOPSIG(sigchld_status));
+        LOGW("Suppressing stop signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", WSTOPSIG(sigchld_status));
       }
     }
 
@@ -1420,7 +1442,8 @@ void sigchld_listener_callback() {
   while (1) {
     ssize_t s = read(sigchld_signal_fd, &sigchld_fdsi, sizeof(sigchld_fdsi));
     if (s == -1) {
-      if (errno == EAGAIN) break;
+      if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) break;
 
       PLOGE("read signalfd");
 

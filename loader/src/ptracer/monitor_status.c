@@ -1,17 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/*
- * The module card: what this monitor's state reads as on the manager's screen.
- *
- * The monitor's own file is about tracing; this is about the sentence a user
- * reads afterwards - the run line and the module list - and the two files it
- * goes into (module.prop's description and state.json), which are the only
- * places a release build still says anything.
- *
- * Everything here is drawn from the struct monitor_status_view the monitor fills
- * in where it hands the state over. Nothing caches a copy: a second copy of "is
- * the daemon running" is exactly the answer that ends up disagreeing with the
- * process it describes.
- */
+/* Module card and state.json writer backed directly by monitor_status_view. */
 
 #include <limits.h>
 #include <stdio.h>
@@ -32,18 +20,8 @@ static char pre_section[1024];
 static char post_section[1024];
 static char module_text[2048];
 
-/* INFO: What a whole rewritten module.prop can hold: both sections, the module
-         list, and the status line with room for its brackets and the separator
-         that follows it. One size serves the text assembled for a write and the
-         read-back that decides whether that write has to happen at all. */
 #define PROP_TEXT_MAX (sizeof(pre_section) + sizeof(post_section) + sizeof(module_text) + 1024)
 
-/* INFO: Appends to a bounded buffer and keeps the offset inside it. snprintf
-         reports the length it would have written rather than the length it did,
-         so a truncated append advances the offset past the end of the buffer -
-         and the next call would then be handed a negative size as a size_t,
-         along with a pointer past the array, and write into whatever follows it
-         in memory. Every append goes through here for that reason. */
 static void append_bounded(char *buf, size_t cap, size_t *off, const char *text) {
   if (*off >= cap) return;
 
@@ -53,20 +31,43 @@ static void append_bounded(char *buf, size_t cap, size_t *off, const char *text)
   if (*off >= cap) *off = cap - 1;
 }
 
-/* INFO: The same append for a caller that only holds the buffer, taking the
-         offset from the string itself. Both forms exist because a loop wants to
-         carry the offset and a single statement does not, and writing either
-         one out by hand is where the strncat calls below went wrong: with the
-         string already filling the buffer, `cap - strlen(buf) - 1` underflows
-         into a size_t so large that strncat stops bounding anything. */
 static void str_append_bounded(char *buf, size_t cap, const char *text) {
   size_t off = strlen(buf);
 
   append_bounded(buf, cap, &off, text);
 }
 
-/* INFO: Folds the detected Zygisk modules into the module description so the
-         manager shows them right on the module card, Mountify-style. */
+static bool write_file_atomic(const char *path, const char *content) {
+  char tmp_path[PATH_MAX];
+  int n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+  if (n < 0 || (size_t)n >= sizeof(tmp_path)) return false;
+
+  FILE *fp = fopen(tmp_path, "we");
+  if (fp == NULL) {
+    PLOGE("open %s", tmp_path);
+
+    return false;
+  }
+
+  bool ok = fputs(content, fp) != EOF;
+  if (fclose(fp) != 0) ok = false;
+
+  if (!ok) {
+    unlink(tmp_path);
+
+    return false;
+  }
+
+  if (rename(tmp_path, path) != 0) {
+    PLOGE("rename %s -> %s", tmp_path, path);
+    unlink(tmp_path);
+
+    return false;
+  }
+
+  return true;
+}
+
 static void build_module_text(const struct monitor_status_view *view) {
   module_text[0] = '\0';
 
@@ -76,7 +77,6 @@ static void build_module_text(const struct monitor_status_view *view) {
   append_bounded(module_text, sizeof(module_text), &off, "Modules: ");
 
   bool first = true;
-
   for (uint32_t i = 0; i < view->modules_len && off < sizeof(module_text) - 1; i++) {
     const struct daemon_module *module = &view->modules[i];
     if (module->name == NULL) continue;
@@ -90,17 +90,12 @@ static void build_module_text(const struct monitor_status_view *view) {
   append_bounded(module_text, sizeof(module_text), &off, " \u00b7 ");
 }
 
-/* INFO: JSON string writer used by the state file below; quotes, backslashes
-         and control characters would otherwise produce invalid JSON. Writes
-         at most cap - 1 bytes plus the terminator. */
 static void json_escape_into(char *dst, size_t cap, const char *src) {
   size_t off = 0;
 
   for (const unsigned char *cursor = (const unsigned char *)src; *cursor != '\0' && off + 1 < cap; cursor++) {
     unsigned char c = *cursor;
     const char *escape = NULL;
-    /* INFO: \uXXXX plus the terminator; a three byte buffer truncated
-              every control character to a broken escape. */
     char short_escape[8] = { 0 };
 
     switch (c) {
@@ -114,7 +109,6 @@ static void json_escape_into(char *dst, size_t cap, const char *src) {
           snprintf(short_escape, sizeof(short_escape), "\\u%04x", (unsigned)c);
           escape = short_escape;
         }
-
         break;
       }
     }
@@ -135,45 +129,24 @@ static void json_escape_into(char *dst, size_t cap, const char *src) {
   dst[off] = '\0';
 }
 
-/* INFO: Appends the live status to `out`, every append bounded to its
-         capacity: the daemon error text arrives over a socket and can be
-         longer than the line is allowed to hold. */
 static void append_status_text(const struct monitor_status_view *view, char *out, size_t cap) {
   #define STATUS_APPEND(text) str_append_bounded(out, cap, (text))
 
-  /* INFO: Read from the module's point of view rather than the monitor's. An
-            injection is a one-shot inside the zygote, and a monitor that stops
-            afterwards does not undo it - every application forked since already
-            carries it, and the modules keep working. The monitor's own state
-            therefore chooses the wording but never decides whether the module
-            counts as working: only "the injection never landed" is a failure.
-            Reporting the raw state as one is what made a working session read
-            as broken on the manager's card. */
   const bool injected = view->zygote_injected;
 
   switch (view->state) {
-    case TRACING: {
+    case TRACING:
       STATUS_APPEND("✅");
-
       break;
-    }
-    case STOPPING: {
-      /* INFO: A transition rather than a verdict: the stop is in flight, and
-                the next update reports where it landed. */
+    case STOPPING:
       STATUS_APPEND(injected ? "⏸" : "⏳");
-
       break;
-    }
-    case STOPPED: {
+    case STOPPED:
       STATUS_APPEND(injected ? "⏸" : "⛔");
-
       break;
-    }
-    case EXITING: {
+    case EXITING:
       STATUS_APPEND(injected ? "⏸" : "❌");
-
       break;
-    }
   }
 
   if (view->supported) {
@@ -182,18 +155,8 @@ static void append_status_text(const struct monitor_status_view *view, char *out
     STATUS_APPEND("-bit: ");
 
     if (view->state == TRACING) {
-      if (injected && view->daemon_running) STATUS_APPEND("✅");
-      else STATUS_APPEND("⚠️");
+      STATUS_APPEND((injected && view->daemon_running) ? "✅" : "⚠️");
     } else if (injected) {
-      /* INFO: Both halves of the state, because either one alone has been
-                read as the whole story. The loader is in the zygote and every
-                process forked since carries it, but a monitor that is not
-                tracing injects nothing new: a zygote that restarts
-                from here on gets nothing, and the boot ends with no injection
-                at all. A bare "✅ injected" next to the pause emoji is what
-                had people reporting a stopped monitor with a green line beside
-                it. The way back is named here because it is the one thing
-                neither the emoji nor the reason says. */
       STATUS_APPEND("⚠️ injected, but not tracing - a restarted zygote is not injected again (resume from the module action)");
     } else {
       STATUS_APPEND("❌");
@@ -210,9 +173,6 @@ static void append_status_text(const struct monitor_status_view *view, char *out
     }
   }
 
-  /* INFO: Why the monitor is not tracing, once that is known. The state alone
-            says what happened but not why, and the reason is what tells a stop
-            that was asked for apart from one that went wrong. */
   if (view->state != TRACING && view->stop_reason != NULL) {
     STATUS_APPEND(" — ");
     STATUS_APPEND(view->stop_reason);
@@ -221,22 +181,22 @@ static void append_status_text(const struct monitor_status_view *view, char *out
   #undef STATUS_APPEND
 }
 
-/* INFO: Mirrors the status into the JSON a frontend reads. Written only once a
-         root solution has been identified — without one the file would
-         describe a run that never named itself — and an existing file is
-         removed in that case rather than left describing a previous run. */
 static bool write_state_json(const struct monitor_status_view *view) {
   if (view->root_impl == NULL) {
-    if (remove(ZYGISK_STATE_JSON) == -1) {
+    if (remove(ZYGISK_STATE_JSON) == -1 && errno != ENOENT) {
       PLOGE("failed to remove state.json");
     }
 
     return true;
   }
 
-  FILE *json = fopen(ZYGISK_STATE_JSON, "w");
+  char tmp_path[PATH_MAX];
+  int n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", ZYGISK_STATE_JSON);
+  if (n < 0 || (size_t)n >= sizeof(tmp_path)) return false;
+
+  FILE *json = fopen(tmp_path, "we");
   if (json == NULL) {
-    PLOGE("failed to open state.json");
+    PLOGE("failed to open %s", tmp_path);
 
     return false;
   }
@@ -255,10 +215,11 @@ static bool write_state_json(const struct monitor_status_view *view) {
     json_escape_into(reason_json, sizeof(reason_json), view->stop_reason);
 
     fprintf(json, ",\n    \"reason\": \"%s\"\n", reason_json);
-  } else fprintf(json, "\n");
+  } else {
+    fprintf(json, "\n");
+  }
 
-  if (view->supported) fprintf(json, "  },\n");
-  else fprintf(json, "  }\n");
+  fprintf(json, view->supported ? "  },\n" : "  }\n");
 
   if (view->supported) {
     char reason_json[256];
@@ -270,17 +231,17 @@ static bool write_state_json(const struct monitor_status_view *view) {
     if (view->daemon_error) fprintf(json, "      \"reason\": \"%s\",\n", reason_json);
     fprintf(json, "      \"modules\": [");
 
-    if (view->modules) for (uint32_t i = 0; i < view->modules_len; i++) {
-      const struct daemon_module *module = &view->modules[i];
+    if (view->modules) {
+      for (uint32_t i = 0; i < view->modules_len; i++) {
+        const struct daemon_module *module = &view->modules[i];
 
-      if (i > 0) fprintf(json, ", ");
+        if (i > 0) fprintf(json, ", ");
 
-      char module_json[256];
-      json_escape_into(module_json, sizeof(module_json), module->name ? module->name : "");
+        char module_json[256];
+        json_escape_into(module_json, sizeof(module_json), module->name ? module->name : "");
 
-      fprintf(json, "{\"id\": \"%s\"", module_json);
-
-      fprintf(json, "}");
+        fprintf(json, "{\"id\": \"%s\"}", module_json);
+      }
     }
 
     fprintf(json, "]\n");
@@ -294,23 +255,25 @@ static bool write_state_json(const struct monitor_status_view *view) {
 
   fprintf(json, "}\n");
 
-  fclose(json);
+  bool ok = !ferror(json);
+  if (fclose(json) != 0) ok = false;
+
+  if (!ok || rename(tmp_path, ZYGISK_STATE_JSON) != 0) {
+    if (ok) PLOGE("rename %s -> %s", tmp_path, ZYGISK_STATE_JSON);
+    unlink(tmp_path);
+
+    return false;
+  }
 
   return true;
 }
 
-/* INFO: Whether the property file already holds exactly this text, read without
-         touching it: the answer is what keeps an unchanged card from being
-         rewritten. */
 static bool prop_holds(const char *text) {
-  FILE *prop = fopen(ZYGISK_MODULE_PROP, "r");
+  FILE *prop = fopen(ZYGISK_MODULE_PROP, "re");
   if (prop == NULL) return false;
 
   char current[PROP_TEXT_MAX];
   const size_t got = fread(current, 1, sizeof(current) - 1, prop);
-
-  /* INFO: A file longer than the buffer cannot be the text being compared, and
-            a full read alone would not say so. */
   const bool longer = fgetc(prop) != EOF;
 
   fclose(prop);
@@ -326,10 +289,6 @@ bool monitor_status_update(const struct monitor_status_view *view, const char *m
   char status_text[512] = "Monitor: ";
   if (message == NULL) append_status_text(view, status_text, sizeof(status_text));
 
-  /* INFO: The write replaces the file whole, so the comparison is against the
-            whole of it: the lines in front of the description, the generated
-            run, and whatever that description carried when this monitor
-            started. */
   char wanted[PROP_TEXT_MAX];
   const int written = snprintf(wanted, sizeof(wanted), "%s[%s] %s%s",
                                pre_section, message ? message : status_text,
@@ -341,31 +300,10 @@ bool monitor_status_update(const struct monitor_status_view *view, const char *m
     return false;
   }
 
-  /* INFO: Written only when the file does not already say this. Opening it for
-            writing truncates it first, and the manager reads it to draw the
-            card: a write for a line that did not change is a reader that can
-            catch the card half-written. A file reset behind our back - the boot
-            stages restore the pristine copy - is a difference here, which is
-            the other half of what comparing buys. */
   if (prop_holds(wanted)) return true;
 
-  FILE *prop = fopen(ZYGISK_MODULE_PROP, "w");
-  if (prop == NULL) {
-    PLOGE("failed to open prop");
+  if (!write_file_atomic(ZYGISK_MODULE_PROP, wanted)) return false;
 
-    return false;
-  }
-
-  fputs(wanted, prop);
-
-  if (fclose(prop) != 0) {
-    PLOGE("failed to close prop");
-
-    return false;
-  }
-
-  /* INFO: A caller-supplied message is a transient note and not a status, so it
-            leaves the state file describing what the last real update found. */
   if (message != NULL) return true;
 
   if (!write_state_json(view)) return false;
@@ -375,15 +313,7 @@ bool monitor_status_update(const struct monitor_status_view *view, const char *m
   return true;
 }
 
-/* A description a previous monitor wrote carries its status run in front of the
-   pristine text, and the capture takes the whole tail verbatim - so without this
-   every later write prints that old run again under the new one. A card whose
-   last write happened while the monitor was stopped then kept saying "stopped"
-   for the rest of the boot, next to a fresh run that said it was running.
-
-   One run is "[<status>] <Modules: ... · >" and nothing else precedes the
-   description, so the cut is anchored at the start; the loop removes one
-   frontmost run per pass for a file that accumulated several. */
+/* Strip any leading "[<status>] <Modules: ... · >" prefix left by an earlier monitor. */
 static void strip_written_status(char *tail) {
   for (int pass = 0; pass < 8; pass++) {
     if (tail[0] != '[') return;
@@ -394,9 +324,6 @@ static void strip_written_status(char *tail) {
     char *rest = closing + 1;
     if (*rest == ' ') rest++;
 
-    /* INFO: The module list follows the status inside the same run and is
-              regenerated on every write as well; left in place it would be
-              printed once per accumulated run. */
     if (strncmp(rest, "Modules: ", sizeof("Modules: ") - 1) == 0) {
       char *separator = strstr(rest, " \u00b7 ");
       if (separator == NULL) return;
@@ -409,7 +336,10 @@ static void strip_written_status(char *tail) {
 }
 
 bool monitor_status_prepare(void) {
-  FILE *orig_prop = fopen(ZYGISK_MODULE_PROP, "r");
+  pre_section[0] = '\0';
+  post_section[0] = '\0';
+
+  FILE *orig_prop = fopen(ZYGISK_MODULE_PROP, "re");
   if (orig_prop == NULL) {
     PLOGE("failed to open orig prop");
 
@@ -417,20 +347,13 @@ bool monitor_status_prepare(void) {
   }
 
   bool after_description = false;
-
   char line[1024];
+
   while (fgets(line, sizeof(line), orig_prop) != NULL) {
-    /* INFO: The appends go through the same bounded helper as the status line,
-              so a module.prop with lines longer than expected cannot walk
-              either section past its end. */
     if (strncmp(line, "description=", strlen("description=")) == 0) {
       const size_t tag_len = strlen("description=");
 
       str_append_bounded(pre_section, sizeof(pre_section), "description=");
-
-      /* INFO: Stripped in place, on the reader's own buffer: what survives is
-                the pristine text the file carried before any monitor wrote to
-                it, and that is the only part a write has to preserve. */
       strip_written_status(line + tag_len);
       str_append_bounded(post_section, sizeof(post_section), line + tag_len);
 
