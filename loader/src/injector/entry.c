@@ -25,8 +25,9 @@ void entry(void *addr, size_t size) {
     perform_ptrace_message_clear();
   }
 
-  if (!rezygiskd_zygote_injected()) {
-    LOGE("VexZygiskd is not running");
+  zygote_injected_reported = rezygiskd_zygote_injected();
+  if (!zygote_injected_reported) {
+    LOGW("VexZygiskd not ready yet, will retry reporting once modules load");
 
     return;
   }

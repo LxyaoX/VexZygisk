@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/ptrace.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 
 #include <elf.h>
@@ -137,6 +138,7 @@ static bool inject_on_main(int pid, const char *lib_path, uintptr_t libc_init_ta
 
   bool mapped = remote_csoloader_load_and_resolve_entry(pid, &regs, map, local_map, lib_path,
                                                        &remote_base, &remote_size, &injector_entry);
+  uintptr_t syscall_gadget = mapped ? find_syscall_gadget(pid, map) : 0;
 
   free_maps(local_map);
   free_maps(map);
@@ -162,6 +164,12 @@ static bool inject_on_main(int pid, const char *lib_path, uintptr_t libc_init_ta
              signal the call gives, and it is enough to call this a failure. */
   if ((uintptr_t)regs.REG_IP != (uintptr_t)libc_return_addr) {
     LOGE("injector entry faulted at %p", (void *)regs.REG_IP);
+
+    if (syscall_gadget && remote_base && remote_size) {
+      long unmap_args[2] = { (long)remote_base, (long)remote_size };
+      struct user_regs_struct unmap_regs = backup;
+      remote_syscall(pid, &unmap_regs, syscall_gadget, SYS_munmap, unmap_args, 2);
+    }
 
     backup.REG_IP = (long)libc_init_target;
     set_regs(pid, &backup);

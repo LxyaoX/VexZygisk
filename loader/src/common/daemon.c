@@ -81,7 +81,7 @@ static int rezygiskd_connect(uint8_t retry, uint32_t retry_delay_us) {
 #define safe_read(fn, name, ret_type)  safe_check(fn, "read " name, ret_type)
 
 bool rezygiskd_zygote_injected(void) {
-  int fd = rezygiskd_connect(5, REZYGISKD_RETRY_DELAY_US);
+  int fd = rezygiskd_connect(20, REZYGISKD_RETRY_DELAY_US);
   if (fd == -1) return false;
 
   safe_write(write_uint8_t(fd, (uint8_t)ZygoteInjected), "ZygoteInjected action", return false);

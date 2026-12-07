@@ -38,6 +38,7 @@
 
 void *start_addr = NULL;
 size_t block_size = 0;
+bool zygote_injected_reported = false;
 
 /* INFO: Flag indices */
 enum {
@@ -1907,6 +1908,10 @@ static void hook_unloader(void) {
     in_progress = false;
 
     return;
+  }
+
+  if (!zygote_injected_reported) {
+    zygote_injected_reported = rezygiskd_zygote_injected();
   }
 
   PLT_HOOK_UNREGISTER("libandroid_runtime.so", property_get, false);
