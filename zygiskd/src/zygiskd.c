@@ -162,6 +162,7 @@ static void load_modules(struct Context *restrict context) {
 
   LOGI("Loading modules for architecture: " ARCH_STR);
 
+  size_t cap = 0;
   struct dirent *entry;
   while ((entry = readdir(dir)) != NULL) {
     /* INFO: Some filesystems (fuse, certain overlays) report DT_UNKNOWN, and
@@ -187,15 +188,19 @@ static void load_modules(struct Context *restrict context) {
       continue;
     }
 
-    struct Module *tmp_modules = realloc(context->modules, (context->len + 1) * sizeof(struct Module));
-    if (tmp_modules == NULL) {
-      LOGE("Failed reallocating memory for modules.");
+    if (context->len == cap) {
+      size_t new_cap = cap == 0 ? 8 : cap * 2;
+      struct Module *tmp_modules = realloc(context->modules, new_cap * sizeof(struct Module));
+      if (tmp_modules == NULL) {
+        LOGE("Failed reallocating memory for modules.");
 
-      close(lib_fd);
+        close(lib_fd);
 
-      goto load_modules_fail;
+        goto load_modules_fail;
+      }
+      context->modules = tmp_modules;
+      cap = new_cap;
     }
-    context->modules = tmp_modules;
 
     context->modules[context->len].name = strdup(name);
     if (context->modules[context->len].name == NULL) {

@@ -342,7 +342,7 @@ static bool parse_mountinfo(const char *restrict pid, struct mountinfos *restric
 
   char *line = NULL;
   size_t line_capacity = 0;
-  size_t i = 0;
+  size_t cap = 0;
 
   mounts->mounts = NULL;
   mounts->length = 0;
@@ -351,25 +351,21 @@ static bool parse_mountinfo(const char *restrict pid, struct mountinfos *restric
     size_t length = strlen(line);
     while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r')) line[--length] = '\0';
 
-    struct mount_entry *tmp_mounts = (struct mount_entry *)realloc(mounts->mounts, (i + 1) * sizeof(struct mount_entry));
-    if (!tmp_mounts) {
-      LOGE("Failed to allocate memory for mounts->mounts");
+    if (mounts->length == cap) {
+      size_t new_cap = cap == 0 ? 64 : cap * 2;
+      struct mount_entry *tmp_mounts = (struct mount_entry *)realloc(mounts->mounts, new_cap * sizeof(struct mount_entry));
+      if (!tmp_mounts) {
+        LOGE("Failed to allocate memory for mounts->mounts");
 
-      goto cleanup_mount_allocs;
-    }
-    mounts->mounts = tmp_mounts;
-
-    struct mount_entry *mount = &mounts->mounts[i];
-
-    if (!mountinfo_parse_line(line, mount)) {
-      /* INFO: Lines without a source (pseudo-filesystems) are routine here,
-                so a skipped line is not worth a log entry. The slot is left
-                to be reused by the next line; the length only counts fully
-                parsed entries, so consumers never see NULL fields. */
-      continue;
+        goto cleanup_mount_allocs;
+      }
+      mounts->mounts = tmp_mounts;
+      cap = new_cap;
     }
 
-    mounts->length = ++i;
+    if (!mountinfo_parse_line(line, &mounts->mounts[mounts->length])) continue;
+
+    mounts->length++;
   }
 
   free(line);
@@ -420,36 +416,31 @@ static bool detach_root_mounts(void) {
 
   char **targets_to_unmount = NULL;
   size_t num_targets = 0;
+  size_t targets_cap = 0;
 
-  /* INFO: loop_source borrows a string owned by `mounts`; it is only read
-           across the selection loop below, which runs before free_mounts. */
   const char *loop_source = find_module_loop_source(&mounts);
 
   for (size_t i = 0; i < mounts.length; i++) {
     struct mount_entry mount = mounts.mounts[i];
 
-    /* INFO: The same question the loader asks while reverting, through the same
-              function. It used to be spelled out here as four conditions in a
-              different order, which is precisely the drift that makes one
-              walker drop a mount the other keeps - a process that is half
-              hidden. */
     if (!mount_carries_root_trace(mount.root, mount.target, mount.source, loop_source)) continue;
 
-    char **tmp_targets = realloc(targets_to_unmount, (num_targets + 1) * sizeof(char*));
-    if (tmp_targets == NULL) {
-      LOGE("[%s] Failed to allocate memory for targets_to_unmount", source_name);
+    if (num_targets == targets_cap) {
+      size_t new_cap = targets_cap == 0 ? 16 : targets_cap * 2;
+      char **tmp_targets = realloc(targets_to_unmount, new_cap * sizeof(char *));
+      if (tmp_targets == NULL) {
+        LOGE("[%s] Failed to allocate memory for targets_to_unmount", source_name);
 
-      free(targets_to_unmount);
+        free(targets_to_unmount);
+        free_mounts(&mounts);
 
-      free_mounts(&mounts);
-
-      return false;
+        return false;
+      }
+      targets_to_unmount = tmp_targets;
+      targets_cap = new_cap;
     }
-    targets_to_unmount = tmp_targets;
 
-    num_targets++;
-
-    targets_to_unmount[num_targets - 1] = mount.target;
+    targets_to_unmount[num_targets++] = mount.target;
   }
 
   for (size_t i = num_targets; i > 0; i--) {
