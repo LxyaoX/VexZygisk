@@ -425,8 +425,9 @@ DCL_HOOK_FUNC(int, pthread_attr_setstacksize, void *target, size_t size) {
 
   if (!enable_unloader) return res;
 
-  /* INFO: Only perform unloading on the main thread */
   if (gettid() != getpid()) return res;
+
+  enable_unloader = false;
 
   if (hooks_removed) {
     unhook_functions();
@@ -485,7 +486,7 @@ DCL_HOOK_FUNC(char *, strdup, const char *str) {
             the answer cannot change, so the search is skipped - and the retry
             this exists for still happens, because the flag is set only by a
             setup that got all the way through. */
-  if (!can_hook_jni && strcmp(str, "com.android.internal.os.ZygoteInit") == 0) {
+  if (!can_hook_jni && str != NULL && strcmp(str, "com.android.internal.os.ZygoteInit") == 0) {
     LOGV("strdup %s", str);
 
     initialize_jni_hook();
@@ -569,19 +570,21 @@ void hook_jni_methods(JNIEnv *env, const char *clz, JNINativeMethod *methods, in
       continue;
     }
 
-    void *art_method = amethod_from_reflected_method(env, method);
-    if (hooks_count < (sizeof(hooks) / sizeof(hooks[0]))) {
-      hooks[hooks_count++] = *nm;
-    } else if (!overflow_logged) {
-      /* INFO: The registration table is fixed at 32 entries; a module that
-                hooks more than that loses the rest silently, while the loop
-                still rewrote its fnPtr as though every hook had gone in.
-                Said once, at the boundary. */
-      overflow_logged = true;
+    if (hooks_count >= (sizeof(hooks) / sizeof(hooks[0]))) {
+      if (!overflow_logged) {
+        overflow_logged = true;
+        LOGE("more than %zu native methods for %s: the ones past the limit are not hooked",
+             sizeof(hooks) / sizeof(hooks[0]), clz);
+      }
 
-      LOGE("more than %zu native methods for %s: the ones past the limit are not hooked",
-           sizeof(hooks) / sizeof(hooks[0]), clz);
+      nm->fnPtr = NULL;
+      (*env)->DeleteLocalRef(env, method);
+
+      continue;
     }
+
+    void *art_method = amethod_from_reflected_method(env, method);
+    hooks[hooks_count++] = *nm;
 
     void *orig = amethod_get_data((uintptr_t)art_method);
     nm->fnPtr = orig;
@@ -859,7 +862,7 @@ static bool api_plt_hook_commit(void) {
   bool any_failed = false;
   for (size_t i = 0; i < map_infos->length; i++) {
     struct map_entry *map = &map_infos->maps[i];
-    if (map->offset != 0 || !map->is_private || !(map->perms & PROT_READ)) continue;
+    if (map->path == NULL || map->offset != 0 || !map->is_private || !(map->perms & PROT_READ)) continue;
 
     for (size_t r = 0; r < g_ctx->register_info_count; r++) {
       struct register_info *reg = &g_ctx->register_info[r];
@@ -900,16 +903,16 @@ static bool api_plt_hook_commit(void) {
 static void api_plt_hook_register_v4(dev_t dev, ino_t inode, const char *symbol, void *fn, void **backup) {
   if (!g_ctx || !symbol || !fn) return;
 
+  pthread_mutex_lock(&g_ctx->hook_info_lock);
+
   uintptr_t lib_start = 0;
   const char *lib_path = NULL;
 
-  /* INFO: Twice at most. A library mapped after the table was taken is not in
-            it, and the answer in the meantime has to be the honest one: drop
-            the table and ask again with a current one. */
   for (int attempt = 0; attempt < 2 && lib_path == NULL; attempt++) {
     struct maps_info *maps = plt_hook_take_maps(attempt == 1);
     if (maps == NULL) {
       LOGE("Failed to scan maps for plt_hook_register_v4");
+      pthread_mutex_unlock(&g_ctx->hook_info_lock);
 
       return;
     }
@@ -929,44 +932,38 @@ static void api_plt_hook_register_v4(dev_t dev, ino_t inode, const char *symbol,
 
   if (!lib_path) {
     LOGE("Failed to find library with dev %zu and inode %zu for hook %s", (size_t)dev, (size_t)inode, symbol);
+    pthread_mutex_unlock(&g_ctx->hook_info_lock);
 
     return;
   }
 
-  /* INFO: Copied while the table that named it is still held: the entry
-            belongs to the cache, and the copy is what outlives it. */
   char *lib_path_copy = strdup(lib_path);
-  if (!lib_path_copy) {
-    LOGE("Failed to duplicate library path for hook %s: %s", symbol, lib_path);
+  char *symbol_copy = strdup(symbol);
+  if (!lib_path_copy || !symbol_copy) {
+    LOGE("Failed to duplicate hook metadata for %s", symbol);
+    free(lib_path_copy);
+    free(symbol_copy);
+    pthread_mutex_unlock(&g_ctx->hook_info_lock);
 
     return;
   }
 
   if (!plti_add_manual_lib(&plti_ctx, lib_path_copy, lib_start)) {
     LOGE("Failed to add manual library for hook %s: %s", symbol, lib_path_copy);
-
     free(lib_path_copy);
-
-    return;
-  }
-
-  char *symbol_copy = strdup(symbol);
-  if (!symbol_copy) {
-    LOGE("Failed to duplicate symbol name for hook %s in %s", symbol, lib_path_copy);
-
-    free(lib_path_copy);
+    free(symbol_copy);
+    pthread_mutex_unlock(&g_ctx->hook_info_lock);
 
     return;
   }
 
   if (!plt_hook_list_add(lib_path_copy, symbol_copy, fn, backup)) {
     LOGE("Failed to add plt_hook entry for %s in %s", symbol, lib_path_copy);
-
     free(lib_path_copy);
     free(symbol_copy);
-
-    return;
   }
+
+  pthread_mutex_unlock(&g_ctx->hook_info_lock);
 }
 
 static void api_exempt_fd(int fd) {
@@ -990,6 +987,8 @@ static void api_exempt_fd(int fd) {
 static bool api_plt_hook_commit_v4(void) {
   if (!g_ctx) return false;
 
+  pthread_mutex_lock(&g_ctx->hook_info_lock);
+
   bool any_failed = false;
   for (size_t i = 0; i < plt_hook_list_count; i++) {
     struct plt_hook_entry *entry = &plt_hook_list[i];
@@ -1002,6 +1001,8 @@ static bool api_plt_hook_commit_v4(void) {
 
   free_plt_hook_list();
   plt_hook_forget_maps();
+
+  pthread_mutex_unlock(&g_ctx->hook_info_lock);
 
   return !any_failed;
 }
@@ -1728,7 +1729,11 @@ static void rz_cleanup(struct zygisk_context *ctx) {
             semaphore here (the child inherited it mid-pipeline). */
   spawn_pipeline_leave();
 
-  if (!is_zygote_child(ctx)) return;
+  if (!is_zygote_child(ctx)) {
+    pthread_mutex_destroy(&ctx->hook_info_lock);
+
+    return;
+  }
 
   hooks_removed = true;
 
@@ -1864,6 +1869,7 @@ static void hook_unloader(void) {
   static bool installed = false;
   static bool in_progress = false;
   static bool libart_added = false;
+  static bool unloader_hooked = false;
   if (installed || in_progress) return;
 
   in_progress = true;
@@ -1880,17 +1886,16 @@ static void hook_unloader(void) {
     libart_added = true;
   }
 
-  /* INFO: A registration that did not take is not a reason to tear the
-            property_get trigger down: unhooking it here would leave no later
-            call to retry on, and the unloader would never fire for the rest
-            of this zygote's life. property_get stays hooked until the
-            registration succeeds. */
-  if (!PLT_HOOK_REGISTER("libart.so", pthread_attr_setstacksize, false)) {
-    LOGE("Failed to hook pthread_attr_setstacksize, retrying on a later property_get");
+  if (!unloader_hooked) {
+    if (!PLT_HOOK_REGISTER("libart.so", pthread_attr_setstacksize, false)) {
+      LOGE("Failed to hook pthread_attr_setstacksize, retrying on a later property_get");
 
-    in_progress = false;
+      in_progress = false;
 
-    return;
+      return;
+    }
+
+    unloader_hooked = true;
   }
 
   /* INFO: Loaded before the trigger is unhooked, for the same reason: a

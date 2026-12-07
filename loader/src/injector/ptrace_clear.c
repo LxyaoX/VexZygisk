@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/syscall.h>
 
@@ -15,7 +16,7 @@
 #include "ptrace_clear.h"
 
 static bool seccomp_filters_visible(void) {
-  FILE *status_file = fopen("/proc/self/status", "r");
+  FILE *status_file = fopen("/proc/self/status", "re");
   if (!status_file) {
     PLOGE("open /proc/self/status");
 
@@ -44,7 +45,7 @@ void perform_ptrace_message_clear(void) {
     return;
   }
 
-  int rnd_fd = open("/dev/urandom", O_RDONLY);
+  int rnd_fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
   if (rnd_fd == -1) {
     PLOGE("open /dev/urandom");
 
@@ -52,7 +53,7 @@ void perform_ptrace_message_clear(void) {
   }
 
   uint32_t args[4] = { 0 };
-  if (read(rnd_fd, &args, sizeof(args)) != sizeof(args)) {
+  if (TEMP_FAILURE_RETRY(read(rnd_fd, &args, sizeof(args))) != (ssize_t)sizeof(args)) {
     PLOGE("read /dev/urandom");
 
     close(rnd_fd);
