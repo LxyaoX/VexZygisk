@@ -245,7 +245,12 @@ bool check_unix_socket(int fd, bool block) {
   };
 
   int timeout = block ? -1 : 0;
-  if (poll(&pfd, 1, timeout) == -1) {
+  int rc;
+  do {
+    rc = poll(&pfd, 1, timeout);
+  } while (rc == -1 && errno == EINTR);
+
+  if (rc == -1) {
     LOGE("poll: %s", strerror(errno));
 
     return false;
@@ -550,7 +555,7 @@ static int mns_parent_collect(pid_t fork_pid, int socket_parent) {
       LOGE("%s: %s", message, strerror(errno));                \
                                                                  \
       close(socket_parent);                                    \
-      waitpid(fork_pid, NULL, 0);                              \
+      while (waitpid(fork_pid, NULL, 0) == -1 && errno == EINTR) {} \
                                                                  \
       return -1;                                               \
     } while (0)
@@ -562,7 +567,7 @@ static int mns_parent_collect(pid_t fork_pid, int socket_parent) {
     LOGE("Failed to umount root");
 
     close(socket_parent);
-    waitpid(fork_pid, NULL, 0);
+    while (waitpid(fork_pid, NULL, 0) == -1 && errno == EINTR) {}
 
     return -1;
   }
@@ -590,12 +595,17 @@ static int mns_parent_collect(pid_t fork_pid, int socket_parent) {
     LOGE("Failed to close socket_parent: %s", strerror(errno));
 
     close(ns_fd);
-    waitpid(fork_pid, NULL, 0);
+    while (waitpid(fork_pid, NULL, 0) == -1 && errno == EINTR) {}
 
     return -1;
   }
 
-  if (waitpid(fork_pid, NULL, 0) == -1) {
+  pid_t waited;
+  do {
+    waited = waitpid(fork_pid, NULL, 0);
+  } while (waited == -1 && errno == EINTR);
+
+  if (waited == -1) {
     LOGE("waitpid: %s", strerror(errno));
 
     close(ns_fd);

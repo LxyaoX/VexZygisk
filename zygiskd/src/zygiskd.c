@@ -608,9 +608,9 @@ static void handle_zygote_restart(struct Client *client) {
   (void) client->fd;
 
   for (size_t i = 0; i < client->context->len; i++) {
-    if (client->context->modules[i].companion <= -1) continue;
-
-    close(client->context->modules[i].companion);
+    if (client->context->modules[i].companion >= 0) {
+      close(client->context->modules[i].companion);
+    }
     client->context->modules[i].companion = -1;
   }
 
@@ -1001,6 +1001,12 @@ static void serve_loop(int socket_fd, struct Context *restrict context, char *re
       if (errno == EINTR) continue;
 
       PLOGE("poll");
+
+      return;
+    }
+
+    if ((polled.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+      LOGE("Listening socket poll error: 0x%x", (unsigned int)polled.revents);
 
       return;
     }

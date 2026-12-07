@@ -5,7 +5,9 @@
 
 #include <dlfcn.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 
 #include <linux/limits.h>
@@ -65,6 +67,10 @@ static void *entry_thread(void *arg) {
 
     return NULL;
   }
+
+  struct timeval no_timeout = { .tv_sec = 0, .tv_usec = 0 };
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &no_timeout, sizeof(no_timeout));
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &no_timeout, sizeof(no_timeout));
 
   module_entry(fd);
 

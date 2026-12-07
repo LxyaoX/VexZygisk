@@ -1,6 +1,7 @@
 #include <string.h>
 #include <errno.h>
 
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
@@ -68,6 +69,8 @@ void ksu_get_existence(struct root_impl_state *state) {
 
     return;
   }
+
+  (void)fcntl(ksu_fd, F_SETFD, FD_CLOEXEC);
 
   if (access("/data/adb/ksud", F_OK) == -1) {
     LOGW("KernelSU (ioctl) detected, but ksud not found.");
