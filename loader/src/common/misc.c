@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <inttypes.h>
@@ -19,27 +20,14 @@
 #include "misc.h"
 
 int parse_int(const char *str) {
-  int val = 0;
-
-  /* INFO: An empty string is a refusal and not zero: the callers use the
-            answer as an array subscript, and "" is never a number anyone
-            asked for. */
   if (*str == '\0') return -1;
 
-  const char *c = str;
-  while (*c) {
-    if (*c > '9' || *c < '0')
-      return -1;
+  int val = 0;
+  for (const char *c = str; *c; c++) {
+    if (*c > '9' || *c < '0') return -1;
+    if (val > (INT_MAX - (*c - '0')) / 10) return -1;
 
-    /* INFO: An int holds nine decimal digits. Refusing anything longer keeps
-              a long digit string from wrapping into a negative result, which
-              the callers - array subscripts among them - would otherwise take
-              for a valid index. */
-    if (val > (INT_MAX - (*c - '0')) / 10)
-      return -1;
-
-    val = val * 10 + *c - '0';
-    c++;
+    val = val * 10 + (*c - '0');
   }
 
   return val;
@@ -63,12 +51,8 @@ struct kernel_version parse_kversion(void) {
   return version;
 }
 
-/* INFO: One line of a maps stream into an entry. The path points into the
-         line, which stays the caller's to keep alive - the entry is only
-         valid for as long as that buffer is. */
+/* entry->path borrows into `line` and stays valid only while `line` does. */
 static bool parse_maps_line(char *line, struct map_entry *entry) {
-  /* INFO: strcspn leaves the content intact when the last maps line has no
-            trailing newline, which strlen - 1 would corrupt. */
   line[strcspn(line, "\n")] = '\0';
 
   uintptr_t start, end, offset;
@@ -104,16 +88,11 @@ static bool parse_maps_line(char *line, struct map_entry *entry) {
   return true;
 }
 
-/* INFO: getline instead of a fixed buffer: maps lines with long paths used to
-           be split mid-line, fail the sscanf and silently drop their mapping. */
 static bool walk_maps_stream(FILE *fp, maps_visitor visit, void *userdata) {
   char *line = NULL;
   size_t line_capacity = 0;
 
-  /* INFO: getline reports an allocation failure as -1 with ENOMEM and without
-            touching the stream's error flag, so errno is the only witness: a
-            partial listing handed back as complete is worse than none at all,
-            and ferror() alone cannot tell this case from a clean end. */
+  /* getline sets ENOMEM without setting ferror(), so check both. */
   errno = 0;
 
   while (getline(&line, &line_capacity, fp) != -1) {
@@ -132,8 +111,6 @@ static bool walk_maps_stream(FILE *fp, maps_visitor visit, void *userdata) {
   return complete;
 }
 
-/* INFO: Collects every entry into a fresh table, which is what the callers
-         that want all of it - the ELF reader and the hook scanner - need. */
 struct collect_state {
   struct maps_info *info;
   size_t capacity;
@@ -175,8 +152,6 @@ static bool collect_map(const struct map_entry *map, void *userdata) {
   return true;
 }
 
-/* INFO: Parses the lines of an already-open maps stream into a fresh
-         maps_info. Returns NULL on failure. */
 static struct maps_info *parse_maps_stream(FILE *fp) {
   struct maps_info *info = calloc(1, sizeof(struct maps_info));
   if (info == NULL) {
@@ -185,7 +160,8 @@ static struct maps_info *parse_maps_stream(FILE *fp) {
     return NULL;
   }
 
-  info->maps = malloc(2 * sizeof(struct map_entry));
+  const size_t initial_cap = 128;
+  info->maps = malloc(initial_cap * sizeof(struct map_entry));
   if (info->maps == NULL) {
     PLOGE("allocate memory for maps");
 
@@ -194,7 +170,7 @@ static struct maps_info *parse_maps_stream(FILE *fp) {
     return NULL;
   }
 
-  struct collect_state state = { .info = info, .capacity = 2 };
+  struct collect_state state = { .info = info, .capacity = initial_cap };
 
   bool walked = walk_maps_stream(fp, collect_map, &state);
   if (!walked || state.failed) {
@@ -219,24 +195,12 @@ static struct maps_info *parse_maps_stream(FILE *fp) {
   return info;
 }
 
-/* INFO: What with_maps_stream runs over the visiting FILE*, once its child
-         has handed the descriptor over. */
 typedef bool (*maps_stream_fn)(FILE *fp, void *userdata);
 
-/* INFO: Opening /proc/.../maps leads to its access time being updated. This
-           function bypasses this by reading the maps from a forked process,
-           which is the same memory topology anyway. It backs both
-           parse_maps_safe() and scan_maps_safe(), which are what callers
-           wanting that property should use.
-*/
-/* INFO: The child half of with_maps_stream. It opens the maps file, hands the
-         descriptor back over the socket, and waits for the parent's byte before
-         it exits.
+static void reap_child(pid_t pid) {
+  while (waitpid(pid, NULL, 0) == -1 && errno == EINTR) {}
+}
 
-         Every failure path still writes something to the parent: a plain byte
-         where a descriptor would have gone. The parent is blocked reading that
-         socket, and a child that exited without answering would leave it there
-         until the socket was closed by somebody else. */
 static void maps_child_send_fd(const char *pid, int sock) {
   char path[64];
   snprintf(path, sizeof(path), "/proc/%s/maps", pid);
@@ -245,11 +209,8 @@ static void maps_child_send_fd(const char *pid, int sock) {
   if (maps_file < 0) {
     LOGE("Failed to open %s", path);
 
-    uint8_t can_kill_myself = 0;
-    if (TEMP_FAILURE_RETRY(write(sock, &can_kill_myself, sizeof(can_kill_myself))) < 0) {
-      LOGE("Failed to write to socket");
-    }
-
+    uint8_t byte = 0;
+    (void)write_loop(sock, &byte, sizeof(byte));
     close(sock);
 
     _exit(EXIT_FAILURE);
@@ -264,16 +225,8 @@ static void maps_child_send_fd(const char *pid, int sock) {
     _exit(EXIT_FAILURE);
   }
 
-  /* INFO: Wait for the parent process to finish reading */
-  uint8_t can_kill_myself = 1;
-  if (TEMP_FAILURE_RETRY(read(sock, &can_kill_myself, sizeof(can_kill_myself))) < 0) {
-    LOGE("Failed to read from socket");
-
-    close(maps_file);
-    close(sock);
-
-    _exit(EXIT_FAILURE);
-  }
+  uint8_t done = 0;
+  (void)read_loop(sock, &done, sizeof(done));
 
   close(maps_file);
   close(sock);
@@ -281,14 +234,10 @@ static void maps_child_send_fd(const char *pid, int sock) {
   _exit(EXIT_SUCCESS);
 }
 
-/* INFO: Runs `callback` over the maps of `pid`, read through a child that opens
-         them, so that the access time the read leaves behind lands on that
-         child's file and not on the one the application can stat. It backs both
-         parse_maps_safe() and scan_maps_safe(), which are what callers wanting
-         that property should use. */
+/* Read /proc/<pid>/maps from a short-lived clone so the target's maps atime stays untouched. */
 static bool with_maps_stream(const char *pid, maps_stream_fn callback, void *userdata) {
   int sockets[2];
-  if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0) {
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) < 0) {
     LOGE("Failed to create socket pair");
 
     return false;
@@ -306,9 +255,7 @@ static bool with_maps_stream(const char *pid, maps_stream_fn callback, void *use
 
   if (ppid == 0) {
     close(sockets[0]);
-
     maps_child_send_fd(pid, sockets[1]);
-
     _exit(EXIT_FAILURE);
   }
 
@@ -319,11 +266,7 @@ static bool with_maps_stream(const char *pid, maps_stream_fn callback, void *use
     LOGE("Failed to read file descriptor from socket");
 
     close(sockets[0]);
-
-    /* INFO: The child is blocked on the can-kill byte; closing the socket
-             makes its read fail and it exits, so reap it here or it stays a
-             zombie under the long-lived monitor. */
-    waitpid(ppid, NULL, 0);
+    reap_child(ppid);
 
     return false;
   }
@@ -334,28 +277,19 @@ static bool with_maps_stream(const char *pid, maps_stream_fn callback, void *use
 
     close(fd);
     close(sockets[0]);
-
-    /* INFO: Same as above: the child never gets its can-kill byte on this
-             path, so the closed socket lets it exit and this reaps it. */
-    waitpid(ppid, NULL, 0);
+    reap_child(ppid);
 
     return false;
   }
 
   bool ok = callback(fp, userdata);
 
-  /* INFO: Notify the children process that we are done */
-  uint8_t can_kill_itself = 1;
-  if (TEMP_FAILURE_RETRY(write(sockets[0], &can_kill_itself, sizeof(can_kill_itself))) < 0) {
-    LOGE("Failed to write to socket");
-  }
+  uint8_t done = 1;
+  (void)write_loop(sockets[0], &done, sizeof(done));
 
   fclose(fp);
   close(sockets[0]);
-
-  /* INFO: This waitpid ensures that we only resume code execution once the child dies,
-            or the child process will become zombie as shown in /proc/<child_pid>/status */
-  waitpid(ppid, NULL, 0);
+  reap_child(ppid);
 
   return ok;
 }
@@ -393,16 +327,11 @@ bool scan_maps_safe(const char *pid, maps_visitor visit, void *userdata) {
   return with_maps_stream(pid, walk_maps, &state);
 }
 
-/* INFO: The plain read: it updates the maps access time, which a process that
-           stat()s the file afterwards can notice. Callers that need the read
-           to stay invisible use parse_maps_safe() instead, which is this same
-           parser fed by with_maps_stream(). */
 struct maps_info *parse_maps(const char *pid) {
-  /* INFO: The character limit for a 32-bit PID is 10 */
   char path[(sizeof("/proc//maps") - 1) + 10 + 1];
   snprintf(path, sizeof(path), "/proc/%s/maps", pid);
 
-  FILE *fp = fopen(path, "r");
+  FILE *fp = fopen(path, "re");
   if (fp == NULL) {
     PLOGE("Failed to open %s", path);
 
@@ -417,6 +346,8 @@ struct maps_info *parse_maps(const char *pid) {
 }
 
 void free_maps(struct maps_info *maps) {
+  if (maps == NULL) return;
+
   for (size_t i = 0; i < maps->length; i++) {
     free(maps->maps[i].path);
   }

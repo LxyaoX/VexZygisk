@@ -9,32 +9,20 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
-/* The wire protocol: the loader and the daemon have to agree byte for byte, so
-   it exists once, here. Static inline because the two are separate programs and
-   a shared .c would have to be linked into both.
+/* Shared wire protocol for loader and daemon; callers log their own errors. */
 
-   Nothing here logs. The caller knows which exchange failed and names it; a
-   helper that logs too says the same thing twice. */
-
-/* The kernel may copy a struct cmsghdr into the control buffer, so it has to be
-   aligned as one. Both ends allocate this and the sizes must match. */
 union cmsg_buffer {
   struct cmsghdr header;
   char control[CMSG_SPACE(sizeof(int))];
 };
 
-/* EAGAIN is never retried in either loop: every socket on this path carries
-   SO_SNDTIMEO/SO_RCVTIMEO (rezygiskd_connect sets it), so it means the deadline
-   expired, and retrying would turn the timeout into decoration. EINTR is
-   retried. The monitor's non-blocking datagram socket reaches read_loop too,
-   but only after an edge-triggered EPOLLIN: it has the whole datagram or a
-   permanent error. */
+/* Retry only EINTR; EAGAIN means the socket timeout expired and must fail. */
 static inline ssize_t write_loop(int fd, const void *buf, size_t count) {
   const char *data = (const char *)buf;
   size_t written = 0;
 
   while (written < count) {
-    ssize_t ret = write(fd, data + written, count - written);
+    ssize_t ret = send(fd, data + written, count - written, MSG_NOSIGNAL);
     if (ret == -1) {
       if (errno != EINTR) return -1;
 
@@ -69,9 +57,9 @@ static inline ssize_t read_loop(int fd, void *buf, size_t count) {
   return (ssize_t)read_bytes;
 }
 
-/* One descriptor with the single data byte the peer writes alongside it. */
 static inline ssize_t write_fd(int fd, int sendfd) {
   union cmsg_buffer cmsgbuf;
+  memset(&cmsgbuf, 0, sizeof(cmsgbuf));
   char buf[1] = { 0 };
 
   struct iovec iov = {
@@ -93,13 +81,17 @@ static inline ssize_t write_fd(int fd, int sendfd) {
 
   memcpy(CMSG_DATA(cmsg), &sendfd, sizeof(int));
 
-  /* MSG_NOSIGNAL: a peer that closed its end would turn this into SIGPIPE, and
-     several callers run inside app processes that do not ignore it. */
-  return sendmsg(fd, &msg, MSG_NOSIGNAL);
+  ssize_t ret;
+  do {
+    ret = sendmsg(fd, &msg, MSG_NOSIGNAL);
+  } while (ret == -1 && errno == EINTR);
+
+  return ret;
 }
 
 static inline int read_fd(int fd) {
   union cmsg_buffer cmsgbuf;
+  memset(&cmsgbuf, 0, sizeof(cmsgbuf));
   char buf[1] = { 0 };
 
   struct iovec iov = {
@@ -116,29 +108,24 @@ static inline int read_fd(int fd) {
 
   ssize_t ret;
   do {
-    ret = recvmsg(fd, &msg, MSG_WAITALL);
+    ret = recvmsg(fd, &msg, MSG_WAITALL | MSG_CMSG_CLOEXEC);
   } while (ret == -1 && errno == EINTR);
 
-  if (ret == -1) return -1;
+  if (ret == -1 || (msg.msg_flags & MSG_CTRUNC)) return -1;
 
-  /* Truncated control data: the kernel closes a descriptor it could not
-     deliver, so walking a half-written buffer is never the right answer. */
-  if (msg.msg_flags & MSG_CTRUNC) return -1;
+  for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+    if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS ||
+        cmsg->cmsg_len < CMSG_LEN(sizeof(int))) {
+      continue;
+    }
 
-  struct cmsghdr *cmsg;
-  int sendfd = -1;
-
-  for (cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
-    if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS || cmsg->cmsg_len < CMSG_LEN(sizeof(int))) continue;
-
+    int sendfd = -1;
     memcpy(&sendfd, CMSG_DATA(cmsg), sizeof(int));
 
-    break;
+    return sendfd;
   }
 
-  if (sendfd == -1) return -1;
-
-  return sendfd;
+  return -1;
 }
 
 static inline ssize_t write_uint8_t(int fd, uint8_t val) {
@@ -157,11 +144,7 @@ static inline ssize_t read_uint32_t(int fd, uint32_t *val) {
   return read_loop(fd, val, sizeof(*val));
 }
 
-/* Counts ride the wire as uint32_t: a size_t would make the protocol's shape
-   depend on the ABI of whichever side compiled it. Everything that crosses here
-   is a module count or an index into them, so the narrowing bound is never met
-   in practice. The comparison is 64-bit wide so a 32-bit size_t does not make
-   it a tautology. */
+/* Counts and indices use fixed-width uint32_t on the wire across ABIs. */
 static inline ssize_t write_size_t(int fd, size_t val) {
   if ((uint64_t)val > (uint64_t)UINT32_MAX) return -1;
 
@@ -179,10 +162,7 @@ static inline ssize_t read_size_t(int fd, size_t *val) {
   return read_bytes;
 }
 
-/* A length-prefixed string: the byte count that follows, no terminator, fixed
-   uint32_t on the wire. Only the framing is shared - the loader allocates and
-   the daemon fills a caller's buffer. A NULL string is written as empty, which
-   keeps the framing aligned for the optional path one call site passes. */
+/* Length-prefixed string (uint32_t byte count, no NUL terminator). */
 static inline ssize_t write_string(int fd, const char *str) {
   size_t str_len = str != NULL ? strlen(str) : 0;
 

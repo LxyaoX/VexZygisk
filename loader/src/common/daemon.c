@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -17,20 +18,8 @@
 
 #include "daemon.h"
 
-/* Bounds how long a request may block on the daemon once connected. A stalled
-         or overloaded daemon would otherwise leave the caller - a zygote child
-         mid-specialize - hung forever on read(), since a plain blocking socket
-         has no deadline of its own. Cleared again wherever the socket stops
-         being ours: the companion protocols belong to the modules, and they
-         may legitimately block far longer than this budget. */
+/* Bound daemon handshake I/O; cleared before handing companion sockets to modules. */
 #define REZYGISKD_IO_TIMEOUT_SEC 3
-
-/* INFO: The ceiling on any list length read off the wire. No real install
-         carries more modules than this, and a count beyond it is either a
-         corrupt length field or something pretending to be one - both are
-         refused before a single entry is read, because reading thousands of
-         strings against the 3 s budget below would stall a fork for no
-         reason a real daemon would give it. */
 #define REZYGISKD_MODULES_MAX 4096
 
 static void set_socket_timeout(int fd, long seconds) {
@@ -48,12 +37,6 @@ static int rezygiskd_connect(uint8_t retry, uint32_t retry_delay_us) {
     .sun_family = AF_UNIX,
     .sun_path = { 0 }
   };
-  /*
-    INFO: Application must assume that sun_path can hold _POSIX_PATH_MAX characters.
-
-    Sources:
-     - https://pubs.opengroup.org/onlinepubs/009696699/basedefs/sys/un.h.html
-  */
   _Static_assert(sizeof(ZYGISK_CP_SOCKET) <= sizeof(addr.sun_path),
                  "the daemon socket path no longer fits sun_path");
 
@@ -77,7 +60,6 @@ static int rezygiskd_connect(uint8_t retry, uint32_t retry_delay_us) {
 
     close(fd);
 
-    /* INFO: Waiting is pointless once there is no attempt left to make. */
     if (attempt == retry) break;
 
     usleep(retry_delay_us);
@@ -86,7 +68,6 @@ static int rezygiskd_connect(uint8_t retry, uint32_t retry_delay_us) {
   return -1;
 }
 
-/* INFO: Logs the failed exchange, closes the daemon socket and bails out. */
 #define safe_check(fn, what, ret_type)              \
   if ((fn) <= 0) {                                  \
     LOGE("Failed to " what " with VexZygiskd");     \
@@ -114,18 +95,9 @@ uint32_t rezygiskd_get_process_flags(uid_t uid, const char *const process) {
   int fd = rezygiskd_connect(1, REZYGISKD_RETRY_DELAY_US);
   if (fd == -1) return 0;
 
-  /* The action, the uid and the name leave in one writev instead of three
-     writes: this runs in a zygote child on its way to its first frame, once per
-     launch, and the daemon reads the same fields back - a stream socket carries
-     no message boundaries.
-
-     A short return drops the connection, as a failed write did. The socket
-     carries SO_SNDTIMEO, so it means the daemon stopped reading. */
   uint8_t action = (uint8_t)GetProcessFlags;
   uint32_t uid_value = (uint32_t)uid;
-  /* INFO: The length rides the wire as uint32_t like every other length in
-            the protocol - see write_string in socket_protocol.h. */
-  uint32_t name_len = (uint32_t)strlen(process);
+  uint32_t name_len = process != NULL ? (uint32_t)strlen(process) : 0;
 
   struct iovec request[4] = {
     { .iov_base = &action, .iov_len = sizeof(action) },
@@ -134,9 +106,18 @@ uint32_t rezygiskd_get_process_flags(uid_t uid, const char *const process) {
     { .iov_base = (void *)process, .iov_len = name_len }
   };
 
-  const size_t total = sizeof(action) + sizeof(uid_value) + sizeof(name_len) + name_len;
+  struct msghdr msg = {
+    .msg_iov = request,
+    .msg_iovlen = name_len > 0 ? 4 : 3
+  };
 
-  if (writev(fd, request, 4) != (ssize_t)total) {
+  const size_t total = sizeof(action) + sizeof(uid_value) + sizeof(name_len) + name_len;
+  ssize_t sent;
+  do {
+    sent = sendmsg(fd, &msg, MSG_NOSIGNAL);
+  } while (sent == -1 && errno == EINTR);
+
+  if (sent != (ssize_t)total) {
     LOGE("Failed to write GetProcessFlags with VexZygiskd");
 
     close(fd);
@@ -152,15 +133,6 @@ uint32_t rezygiskd_get_process_flags(uid_t uid, const char *const process) {
   return res;
 }
 
-/* INFO: The display name of one module, from its own module.prop.
-
-         The path is built here because the name it is built from arrived over a
-         socket, so its length is not this process's to assume: a name that does
-         not fit is refused rather than truncated, since a truncated path is
-         still a valid-looking one and the fopen below would report "no such
-         file" for a path nobody ever asked for.
-
-         Returns a strdup'ed name, or NULL with the reason already logged. */
 static char *read_module_prop_name(const char *module_name) {
   static const char kNameTag[] = "name=";
   const size_t tag_len = sizeof(kNameTag) - 1;
@@ -174,7 +146,7 @@ static char *read_module_prop_name(const char *module_name) {
     return NULL;
   }
 
-  FILE *module_prop = fopen(module_path, "r");
+  FILE *module_prop = fopen(module_path, "re");
   if (module_prop == NULL) {
     PLOGE("failed to open module prop file %s", module_path);
 
@@ -188,9 +160,6 @@ static char *read_module_prop_name(const char *module_name) {
     if (strncmp(line, kNameTag, tag_len) != 0) continue;
 
     size_t value_len = strlen(line + tag_len);
-
-    /* INFO: The newline has to be there: it is what says the line was read in
-              full, and the name is the text before it. */
     if (value_len == 0 || line[value_len + tag_len - 1] != '\n') {
       LOGE("Invalid module name in %s", module_path);
 
@@ -203,8 +172,6 @@ static char *read_module_prop_name(const char *module_name) {
     break;
   }
 
-  /* INFO: LOGE and not PLOGE: this is the routine answer for a prop file
-            with no name= line, and errno says nothing about it. */
   if (name == NULL) LOGE("failed to read module name from %s", module_path);
 
   fclose(module_prop);
@@ -213,11 +180,6 @@ static char *read_module_prop_name(const char *module_name) {
 }
 
 void rezygiskd_get_info(struct rezygisk_info *info) {
-  /* INFO: The whole struct is zeroed before anything touches it: an exchange
-            that fails halfway used to leave the caller's `modules` pointer
-            uninitialized next to a live `running` flag, and freeing that is
-            how a routine timeout turned into a crash. Zeroed, a failure is
-            "not running", with nothing dangling behind it. */
   memset(info, 0, sizeof(*info));
 
   int fd = rezygiskd_connect(1, REZYGISKD_RETRY_DELAY_US);
@@ -227,9 +189,6 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
 
   safe_write(write_uint8_t(fd, (uint8_t)GetInfo), "GetInfo action", goto fail);
 
-  /* INFO: The flags word is consumed to stay in step with the protocol; the
-            daemon always sets the bit of the root solution it was built for,
-            which this flavour is built to match. */
   uint32_t flags = 0;
   safe_read(read_uint32_t(fd, &flags), "info flags", goto fail);
 
@@ -241,7 +200,6 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
 
   uint32_t daemon_pid = 0;
   safe_read(read_uint32_t(fd, &daemon_pid), "pid", goto fail);
-
   info->pid = (pid_t)daemon_pid;
 
   size_t modules_count = 0;
@@ -253,19 +211,12 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
     return;
   }
 
-  /* INFO: The count arrives over the socket, so it is bounded before it is
-            believed: an absurd one cannot be allocated, but it could still be
-            read one string at a time against this socket's 3 s budget, which
-            stalls a zygote child mid-specialize for no reason a real daemon
-            would ever give it. */
   if (modules_count > REZYGISKD_MODULES_MAX) {
     LOGE("module count %zu exceeds the protocol bound", modules_count);
 
     goto fail;
   }
 
-  /* INFO: calloc validates the multiplication for us; calloc refuses a
-            wrapped count * sizeof(char *) and returns NULL. */
   info->modules.modules = (char **)calloc(modules_count, sizeof(char *));
   if (!info->modules.modules) {
     PLOGE("allocating modules name memory");
@@ -274,10 +225,6 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
   }
   info->modules.modules_count = modules_count;
 
-  /* INFO: The list is handed back as far as it was read on every failure
-            below: the count says how many entries exist, and the ones that were
-            never reached are still the calloc'ed NULLs, so the caller can free
-            the list and report a daemon that answered with less than it said. */
   for (size_t i = 0; i < info->modules.modules_count; i++) {
     char *module_name = read_string(fd);
     if (module_name == NULL) {
@@ -290,7 +237,6 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
     }
 
     info->modules.modules[i] = read_module_prop_name(module_name);
-
     free(module_name);
 
     if (info->modules.modules[i] == NULL) {
@@ -305,10 +251,9 @@ void rezygiskd_get_info(struct rezygisk_info *info) {
 
   return;
 
-  fail:
-    info->running = false;
-
-    close(fd);
+fail:
+  info->running = false;
+  close(fd);
 }
 
 void free_rezygisk_info(struct rezygisk_info *info) {
@@ -316,6 +261,9 @@ void free_rezygisk_info(struct rezygisk_info *info) {
 }
 
 bool rezygiskd_read_modules(struct zygisk_modules *modules) {
+  modules->modules = NULL;
+  modules->modules_count = 0;
+
   int fd = rezygiskd_connect(1, REZYGISKD_RETRY_DELAY_US);
   if (fd == -1) return false;
 
@@ -323,6 +271,12 @@ bool rezygiskd_read_modules(struct zygisk_modules *modules) {
 
   size_t len = 0;
   safe_read(read_size_t(fd, &len), "modules count", return false);
+
+  if (len == 0) {
+    close(fd);
+
+    return true;
+  }
 
   if (len > REZYGISKD_MODULES_MAX) {
     LOGE("modules count %zu exceeds the protocol bound", len);
@@ -332,8 +286,6 @@ bool rezygiskd_read_modules(struct zygisk_modules *modules) {
     return false;
   }
 
-  /* INFO: calloc also validates the multiplication, so a corrupt count from
-            the socket cannot overflow into an undersized allocation. */
   modules->modules = calloc(len, sizeof(char *));
   if (!modules->modules) {
     PLOGE("allocating modules name memory");
@@ -386,17 +338,15 @@ int rezygiskd_connect_companion(size_t index) {
   safe_read(read_uint8_t(fd, &res), "companion socket result", return -1);
 
   if (res == 1) {
-    /* INFO: Past this point the same socket is the module's companion
-              channel, and the module's protocol may block far longer than
-              our daemon handshake budget - hand it over unconstrained. */
+    /* Hand the socket to the module without our handshake timeout. */
     set_socket_timeout(fd, 0);
 
     return fd;
-  } else {
-    close(fd);
-
-    return -1;
   }
+
+  close(fd);
+
+  return -1;
 }
 
 int rezygiskd_get_module_dir(size_t index) {
@@ -427,8 +377,7 @@ bool rezygiskd_update_mns(enum mount_namespace_state nms_state, char *buf, size_
   if (fd == -1) return false;
 
   safe_write(write_uint8_t(fd, (uint8_t)UpdateMountNamespace), "UpdateMountNamespace action", return false);
-  /* The raw syscall: the caller may be a raw fork whose bionic pid cache still
-     describes the parent. */
+  /* Raw syscall: a fresh fork's bionic pid cache may still hold the parent pid. */
   safe_write(write_uint32_t(fd, (uint32_t)syscall(__NR_getpid)), "pid", return false);
   safe_write(write_uint8_t(fd, (uint8_t)nms_state), "mount namespace state", return false);
 
@@ -477,3 +426,4 @@ bool rezygiskd_remove_module(size_t index) {
 
 #undef safe_read
 #undef safe_write
+#undef safe_check
