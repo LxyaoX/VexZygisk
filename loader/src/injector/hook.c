@@ -18,9 +18,6 @@
 #include <sched.h>
 #include <unistd.h>
 
-#ifndef NDEBUG
-  #include <stdio.h>
-#endif
 
 #include <csoloader.h>
 #include <plti.h>
@@ -367,75 +364,6 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo10ReopenFile, void *_this, void *fai
     old__ZNK18FileDescriptorInfo10ReopenFile(_this, fail_fn);
 }
 
-#ifndef NDEBUG
-/* Debug packages print the two things an anti-tamper scan of this process
-   reads, because nothing else can tell a report apart from a guess: a process
-   that kills itself on a timer never says which check it ran.
-
-   The maps pass covers the block the tracer mapped, listed after the hiding
-   pass renamed it, so what appears here is the listing a scan gets - the
-   address, the permissions and the name are the ones it decides on. */
-struct injected_report {
-  uintptr_t start;
-  uintptr_t end;
-  size_t maps;
-};
-
-static bool log_injected_map(const struct map_entry *map, void *userdata) {
-  struct injected_report *report = userdata;
-
-  if (map->end <= report->start || map->start >= report->end) return true;
-
-  report->maps++;
-
-  LOGD("injected map %p-%p %c%c%c%c %s", (void *)map->start, (void *)map->end,
-       map->perms & PROT_READ ? 'r' : '-', map->perms & PROT_WRITE ? 'w' : '-',
-       map->perms & PROT_EXEC ? 'x' : '-', map->is_private ? 'p' : 's',
-       map->path != NULL ? map->path : "");
-
-  return true;
-}
-
-/* INFO: Whether anything is still attached. The tracer detaches before the
-         application runs, so a non-zero value here is somebody else's. */
-static void log_tracer_pid(void) {
-  FILE *status = fopen("/proc/self/status", "re");
-  if (status == NULL) return;
-
-  char line[128];
-
-  while (fgets(line, sizeof(line), status) != NULL) {
-    if (strncmp(line, "TracerPid:", 10) != 0) continue;
-
-    LOGD("process status:%s", line + 9);
-
-    break;
-  }
-
-  fclose(status);
-}
-
-static void log_injected_block(void) {
-  struct injected_report report = {
-    .start = (uintptr_t)start_addr,
-    .end = (uintptr_t)start_addr + block_size,
-  };
-
-  /* INFO: The safe read, like every other scan in an injected process: reading
-            /proc/self/maps directly would leave a fresh access time for the
-            application to find. */
-  if (!scan_maps_safe("self", log_injected_map, &report)) {
-    LOGW("could not read the maps for the injection report");
-
-    return;
-  }
-
-  LOGD("%zu map(s) cover the injected block", report.maps);
-
-  log_tracer_pid();
-}
-#endif
-
 static void unhook_functions(void);
 /* The teardown runs here, on the first pthread_attr_setstacksize of the main
    thread: the last moment before the application executes code of its own, so
@@ -474,30 +402,11 @@ DCL_HOOK_FUNC(int, pthread_attr_setstacksize, void *target, size_t size) {
                free it when we are really before hiding it. */
     release_module_table();
 
-    /* INFO: Hiding rather than unmapping, and it is the last of the teardown
-               on purpose: the block this code runs from is replaced with a copy
-               of itself, so the mapping that comes back is anonymous while the
-               bytes and the permissions are the ones already executing.
+    if (start_addr != NULL && block_size > 0 && res == 0) {
+      LOGD("unmap libzygisk.so loaded at %p with size %zu", start_addr, block_size);
 
-               Skipped when the specialize path already did it here. That path
-               runs after the modules have had their callbacks, so every library
-               they mapped is covered by it; a second pass could only read the
-               whole map table - through a fork, so the read leaves no mark - to
-               find nothing, which is the most expensive thing either pass does.
-               A process that path never reached still gets this one. */
-    if (module_maps_hidden()) {
-      LOGD("Module mappings were already hidden at specialize time");
-    } else if (!hide_module_maps()) {
-      LOGW("Failed to hide the module mappings");
+      [[clang::musttail]] return munmap(start_addr, block_size);
     }
-
-    /* The injector stays mapped: the pass above replaced its file name with a
-       same-address copy, and the code running here lives in that copy. */
-    LOGD("kept libzygisk.so at %p with size %zu; its map name was replaced", start_addr, block_size);
-
-#ifndef NDEBUG
-    log_injected_block();
-#endif
   }
 
   return res;
