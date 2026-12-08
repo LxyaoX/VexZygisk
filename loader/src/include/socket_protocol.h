@@ -111,7 +111,20 @@ static inline int read_fd(int fd) {
     ret = recvmsg(fd, &msg, MSG_WAITALL | MSG_CMSG_CLOEXEC);
   } while (ret == -1 && errno == EINTR);
 
-  if (ret == -1 || (msg.msg_flags & MSG_CTRUNC)) return -1;
+  if (ret <= 0) return -1;
+
+  if (msg.msg_flags & MSG_CTRUNC) {
+    for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+      if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS &&
+          cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+        int leaked_fd = -1;
+        memcpy(&leaked_fd, CMSG_DATA(cmsg), sizeof(int));
+        if (leaked_fd >= 0) close(leaked_fd);
+      }
+    }
+
+    return -1;
+  }
 
   for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
     if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS ||

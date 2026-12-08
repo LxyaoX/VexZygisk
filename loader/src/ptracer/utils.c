@@ -37,39 +37,71 @@
 ssize_t write_proc(int pid, uintptr_t remote_addr, const void *buf, size_t len) {
   LOGV("write to remote addr %" PRIxPTR " size %zu", remote_addr, len);
 
-  struct iovec local = {
-    .iov_base = (void *)buf,
-    .iov_len = len
-  };
+  const uint8_t *src = (const uint8_t *)buf;
+  size_t total = 0;
 
-  struct iovec remote = {
-    .iov_base = (void *)remote_addr,
-    .iov_len = len
-  };
+  while (total < len) {
+    struct iovec local = {
+      .iov_base = (void *)(src + total),
+      .iov_len = len - total
+    };
+    struct iovec remote = {
+      .iov_base = (void *)(remote_addr + total),
+      .iov_len = len - total
+    };
 
-  ssize_t l = process_vm_writev(pid, &local, 1, &remote, 1, 0);
-  if (l == -1) PLOGE("process_vm_writev");
-  else if ((size_t)l != len) LOGW("not fully written: %zu, expected %zu", l, len);
+    ssize_t l;
+    do {
+      l = process_vm_writev(pid, &local, 1, &remote, 1, 0);
+    } while (l == -1 && errno == EINTR);
 
-  return l;
+    if (l == -1) {
+      PLOGE("process_vm_writev");
+
+      return total > 0 ? (ssize_t)total : -1;
+    }
+    if (l == 0) break;
+
+    total += (size_t)l;
+  }
+
+  if (total != len) LOGW("not fully written: %zu, expected %zu", total, len);
+
+  return (ssize_t)total;
 }
 
 ssize_t read_proc(int pid, uintptr_t remote_addr, void *buf, size_t len) {
-  struct iovec local = {
-    .iov_base = (void *)buf,
-    .iov_len = len
-  };
+  uint8_t *dst = (uint8_t *)buf;
+  size_t total = 0;
 
-  struct iovec remote = {
-    .iov_base = (void *)remote_addr,
-    .iov_len = len
-  };
+  while (total < len) {
+    struct iovec local = {
+      .iov_base = dst + total,
+      .iov_len = len - total
+    };
+    struct iovec remote = {
+      .iov_base = (void *)(remote_addr + total),
+      .iov_len = len - total
+    };
 
-  ssize_t l = process_vm_readv(pid, &local, 1, &remote, 1, 0);
-  if (l == -1) PLOGE("process_vm_readv");
-  else if ((size_t)l != len) LOGW("not fully read: %zu, expected %zu", l, len);
+    ssize_t l;
+    do {
+      l = process_vm_readv(pid, &local, 1, &remote, 1, 0);
+    } while (l == -1 && errno == EINTR);
 
-  return l;
+    if (l == -1) {
+      PLOGE("process_vm_readv");
+
+      return total > 0 ? (ssize_t)total : -1;
+    }
+    if (l == 0) break;
+
+    total += (size_t)l;
+  }
+
+  if (total != len) LOGW("not fully read: %zu, expected %zu", total, len);
+
+  return (ssize_t)total;
 }
 
 bool get_regs(int pid, struct user_regs_struct *regs) {
@@ -113,15 +145,14 @@ const char *position_after(const char *str, const char needle) {
            with SIGSEGV, which remote_call() recognizes as the end of the call.
            Do not "fix" the PROT_EXEC skip below, the fault is the mechanism. */
 void *find_module_return_addr(struct maps_info *map, const char *suffix) {
+  size_t suffix_len = strlen(suffix);
+
   for (size_t i = 0; i < map->length; i++) {
     const struct map_entry *m = &map->maps[i];
-    const char *file_name;
-
     if (!m->path || (m->perms & PROT_EXEC)) continue;
 
-    file_name = position_after(m->path, '/');
-    size_t suffix_len = strlen(suffix);
-    if (strlen(file_name) < suffix_len || strncmp(file_name, suffix, suffix_len) != 0) continue;
+    const char *file_name = position_after(m->path, '/');
+    if (strncmp(file_name, suffix, suffix_len) != 0) continue;
 
     return (void *)m->start;
   }

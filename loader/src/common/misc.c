@@ -51,38 +51,90 @@ struct kernel_version parse_kversion(void) {
   return version;
 }
 
-/* entry->path borrows into `line` and stays valid only while `line` does. */
-static bool parse_maps_line(char *line, struct map_entry *entry) {
-  line[strcspn(line, "\n")] = '\0';
+static inline bool parse_hex_u64(const char **cursor, uint64_t *out) {
+  const char *p = *cursor;
+  uint64_t val = 0;
+  bool any = false;
 
-  uintptr_t start, end, offset;
-  unsigned int dev_major, dev_minor;
-  ino_t inode;
-  char perms[5] = { 0 };
-  int path_off;
+  for (;; p++) {
+    unsigned char c = (unsigned char)*p;
+    uint64_t digit;
+    if (c >= '0' && c <= '9') digit = (uint64_t)(c - '0');
+    else if (c >= 'a' && c <= 'f') digit = (uint64_t)(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') digit = (uint64_t)(c - 'A' + 10);
+    else break;
 
-  if (sscanf(line, "%" PRIxPTR "-%" PRIxPTR " %4s %" PRIxPTR " %x:%x %lu %n",
-             &start, &end, perms, &offset, &dev_major, &dev_minor, &inode, &path_off) != 7) {
-    return false;
+    val = (val << 4) | digit;
+    any = true;
   }
 
-  int perms_bit = 0;
-  if (perms[0] == 'r') perms_bit |= PROT_READ;
-  if (perms[1] == 'w') perms_bit |= PROT_WRITE;
-  if (perms[2] == 'x') perms_bit |= PROT_EXEC;
+  if (!any) return false;
+  *cursor = p;
+  *out = val;
+  return true;
+}
 
-  while (isspace((unsigned char)line[path_off]))
-    path_off++;
+static inline bool parse_dec_u64(const char **cursor, uint64_t *out) {
+  const char *p = *cursor;
+  uint64_t val = 0;
+  bool any = false;
+
+  for (; *p >= '0' && *p <= '9'; p++) {
+    val = val * 10u + (uint64_t)(*p - '0');
+    any = true;
+  }
+
+  if (!any) return false;
+  *cursor = p;
+  *out = val;
+  return true;
+}
+
+/* Fast /proc/<pid>/maps parser; entry->path borrows into `line`. */
+static bool parse_maps_line(char *line, struct map_entry *entry) {
+  const char *p = line;
+  uint64_t start = 0, end = 0, offset = 0, dev_major = 0, dev_minor = 0, inode = 0;
+
+  if (!parse_hex_u64(&p, &start) || *p != '-') return false;
+  p++;
+  if (!parse_hex_u64(&p, &end) || *p != ' ') return false;
+  while (*p == ' ') p++;
+
+  if (p[0] == '\0' || p[1] == '\0' || p[2] == '\0' || p[3] == '\0') return false;
+  int perms_bit = 0;
+  if (p[0] == 'r') perms_bit |= PROT_READ;
+  if (p[1] == 'w') perms_bit |= PROT_WRITE;
+  if (p[2] == 'x') perms_bit |= PROT_EXEC;
+  bool is_private = (p[3] == 'p');
+  p += 4;
+
+  if (*p != ' ') return false;
+  while (*p == ' ') p++;
+
+  if (!parse_hex_u64(&p, &offset) || *p != ' ') return false;
+  while (*p == ' ') p++;
+
+  if (!parse_hex_u64(&p, &dev_major) || *p != ':') return false;
+  p++;
+  if (!parse_hex_u64(&p, &dev_minor) || *p != ' ') return false;
+  while (*p == ' ') p++;
+
+  if (!parse_dec_u64(&p, &inode)) return false;
+  while (*p == ' ' || *p == '\t') p++;
+
+  char *path = (char *)p;
+  char *nl = strchr(path, '\n');
+  if (nl != NULL) *nl = '\0';
 
   *entry = (struct map_entry) {
-    .start = start,
-    .end = end,
+    .start = (uintptr_t)start,
+    .end = (uintptr_t)end,
     .perms = perms_bit,
-    .is_private = (perms[3] == 'p'),
-    .offset = offset,
-    .dev = makedev(dev_major, dev_minor),
-    .inode = inode,
-    .path = line + path_off
+    .is_private = is_private,
+    .offset = (uintptr_t)offset,
+    .dev = makedev((unsigned int)dev_major, (unsigned int)dev_minor),
+    .inode = (ino_t)inode,
+    .path = path
   };
 
   return true;
@@ -121,6 +173,11 @@ static bool collect_map(const struct map_entry *map, void *userdata) {
   struct collect_state *state = userdata;
 
   if (state->info->length >= state->capacity) {
+    if (state->capacity > SIZE_MAX / 2 / sizeof(struct map_entry)) {
+      state->failed = true;
+
+      return false;
+    }
     size_t capacity = state->capacity * 2;
 
     struct map_entry *grown = realloc(state->info->maps, capacity * sizeof(struct map_entry));

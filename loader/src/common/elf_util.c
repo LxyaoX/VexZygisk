@@ -422,7 +422,7 @@ static bool elf_map_file(ElfImg *img, const char *elf, bool base_provided) {
             with. A 32-bit object read through 64-bit structures would have its
             e_phoff/e_shoff/e_phnum taken from the wrong offsets, and the walks
             below would then chase whatever those bytes happened to say. */
-  if (img->header->e_ident[EI_CLASS] != (sizeof(void *) == 8 ? ELFCLASS64 : ELFCLASS32)) {
+  if (img->header->e_ident[EI_CLASS] != ELFCLASS64) {
     LOGE("Unsupported ELF class in %s", elf);
 
     ElfImg_destroy(img);
@@ -1036,16 +1036,15 @@ ElfW(Addr) ElfLookup(ElfImg *restrict img, const char *restrict name, uint32_t h
     name, hash, sym_type);
 }
 
-ElfW(Addr) LinearLookup(ElfImg *img, const char *restrict name, unsigned char *sym_type) {
+static ElfW(Addr) LinearLookup(ElfImg *img, const char *restrict name, unsigned char *sym_type) {
   if (!_load_symtabs(img)) return 0;
 
+  char first = name[0];
   for (size_t i = 0; i < img->symtabs_count_; i++) {
     ElfW(Sym) *sym = img->symtabs_[i];
 
-    /* INFO: Every entry here already passed collectable_symbol, which is
-              the one place SHN_UNDEF and the name-offset bound are decided. */
     const char *sym_name = getSymbName(img, sym);
-    if (sym_name == NULL || strcmp(name, sym_name) != 0) continue;
+    if (sym_name == NULL || sym_name[0] != first || strcmp(name, sym_name) != 0) continue;
 
     unsigned int type = ELF_ST_TYPE(sym->st_info);
     if (sym_type) *sym_type = type;
