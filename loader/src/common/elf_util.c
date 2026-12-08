@@ -89,17 +89,13 @@ static bool xz_decompress(const uint8_t *in, size_t in_size, uint8_t **out_buf, 
       break;
     }
 
-    /* INFO: XZ_DEC_ANY_CHECK accepts every integrity check, so this should
-             not surface; the stream is undecodable either way, and looping
-             without consuming input would only spin. */
     if (result == XZ_UNSUPPORTED_CHECK) break;
     if (result != XZ_OK) break;
 
     if (buffer.out_pos == buffer.out_size) {
-      /* INFO: The output filled up mid-stream: double it and carry on. */
       if (capacity >= XZ_OUT_LIMIT) break;
 
-      size_t bigger = capacity * 2;
+      size_t bigger = capacity > XZ_OUT_LIMIT / 2 ? XZ_OUT_LIMIT : capacity * 2;
       uint8_t *grown = (uint8_t *)realloc(out, bigger);
       if (grown == NULL) break;
 
@@ -111,8 +107,7 @@ static bool xz_decompress(const uint8_t *in, size_t in_size, uint8_t **out_buf, 
       continue;
     }
 
-    /* INFO: XZ_OK with output still to spare means the input ran out before
-             the stream ended. */
+    /* Input exhausted before XZ_STREAM_END. */
     if (buffer.in_pos == buffer.in_size) break;
   }
 
@@ -124,20 +119,9 @@ static bool xz_decompress(const uint8_t *in, size_t in_size, uint8_t **out_buf, 
     return false;
   }
 
-  /* INFO: The growth doubling leaves a 64 MiB allocation for what is
-           usually a few hundred KiB of symbols; give the excess back. */
-  /* INFO: A zero-length stream is a valid XZ stream, so out_pos can be zero
-           here. realloc(out, 0) is free(out) on bionic and returns NULL, which
-           the "keep the larger block" rule below would mistake for a refusal
-           and hand back a dangling pointer - the caller then frees it again.
-           A zero result keeps the allocation and reports a zero size; the
-           caller's ELF-header check rejects it and frees exactly once. */
+  /* Shrink excess capacity; skip out_pos == 0 since realloc(p, 0) frees on bionic. */
   if (buffer.out_pos > 0 && buffer.out_pos < capacity) {
     uint8_t *shrunk = (uint8_t *)realloc(out, buffer.out_pos);
-
-    /* INFO: realloc to a smaller size does not move on any allocator this
-             runs over; a refusal keeps the larger block, which is only
-             memory held a little longer, never a wrong answer. */
     if (shrunk != NULL) out = shrunk;
   }
 
@@ -147,18 +131,13 @@ static bool xz_decompress(const uint8_t *in, size_t in_size, uint8_t **out_buf, 
   return true;
 }
 
-/* INFO: A string table is only safe to `strcmp` through when its last byte
-         is the NUL every name inside it relies on: the tables come out of a
-         file this code did not produce, and one that ends mid-name would
-         have every read after it walk past the mapping. An empty table is
-         not one either. */
+/* Require non-empty, NUL-terminated string table before strcmp walks it. */
 static bool strtable_terminated(const char *table, size_t size) {
   return table != NULL && size > 0 && table[size - 1] == '\0';
 }
 
 static bool parse_gnu_debugdata(ElfImg *img, const uint8_t *data, size_t size) {
-  /* INFO: The GNU toolchain emits the raw XZ stream while Android prefixes a
-            4-byte CRC32, so both positions are tried. */
+  /* Android prefixes a 4-byte CRC32; GNU emits raw XZ. */
   static const size_t kOffsets[] = { 4, 0 };
 
   for (size_t i = 0; i < sizeof(kOffsets) / sizeof(kOffsets[0]); i++) {
@@ -175,11 +154,7 @@ static bool parse_gnu_debugdata(ElfImg *img, const uint8_t *data, size_t size) {
     }
 
     ElfW(Ehdr) *deh = (ElfW(Ehdr) *)out;
-    /* INFO: The extent checks are written as subtraction because the fields
-              are file values: an addition can wrap past `out_size` and pass,
-              and a wrapped section table pointer is then dereferenced. The
-              entry size has to be the structure's own for the same reason
-              the outer walks require it. */
+    /* Subtraction form avoids unsigned overflow on untrusted file offsets. */
     if (deh->e_shoff == 0 || deh->e_shnum == 0 ||
         deh->e_shentsize != sizeof(ElfW(Shdr)) ||
         deh->e_shoff > out_size ||
@@ -198,8 +173,7 @@ static bool parse_gnu_debugdata(ElfImg *img, const uint8_t *data, size_t size) {
       ElfW(Shdr) *str_sh = &dshdrs[sh->sh_link];
       if (sh->sh_offset > out_size || sh->sh_size > out_size - sh->sh_offset) continue;
       if (str_sh->sh_offset > out_size || str_sh->sh_size > out_size - str_sh->sh_offset) continue;
-      /* INFO: A stride other than the symbol structure's own would count
-                more entries than the table holds and walk past its end. */
+
       if (sh->sh_entsize != sizeof(ElfW(Sym))) continue;
       if (!strtable_terminated((const char *)(out + str_sh->sh_offset), str_sh->sh_size)) continue;
 
@@ -229,19 +203,7 @@ static bool parse_gnu_debugdata(ElfImg *img, const uint8_t *data, size_t size) {
   return false;
 }
 
-/* INFO: Everything below is internal to the ELF reader; keeping the symbols
-         static avoids exporting them from the injected library. */
-/* INFO: The two hashes and the two hash-table lookups below live in
-         rust/vexcore now - vexcore.h is the C side of that boundary.
-
-         They moved for the reason the whole split exists: the lookups read
-         tables whose offsets and lengths came out of the file, and every access
-         used to be preceded by a hand-written comparison saying so, next to a
-         string comparison that could walk past the end of a mapping this
-         process does not own. Slices answer the first once and `Option` the
-         second, and the functions that remain here are the ones that need to
-         know what an ElfImg is.
-*/
+/* Hash and lookup implementations live in rust/vexcore (see vexcore.h). */
 
 static ElfW(Shdr) *offsetOf_Shdr(ElfW(Ehdr) *head, ElfW(Off) off) {
   return (ElfW(Shdr) *)(((uintptr_t)head) + off);
@@ -259,81 +221,60 @@ static ElfW(Word) *offsetOf_Word(ElfW(Ehdr) *head, ElfW(Off) off) {
   return (ElfW(Word) *)(((uintptr_t)head) + off);
 }
 
-/* INFO: The load base is looked up in the maps, as the reference does, rather
-          than through dl_iterate_phdr. The linker only lists an object once it
-          has actually mapped it, so the maps answer for a live library, while
-          the program header walk also walks whatever the resolver itself
-          mapped - a plain file view that is not the loaded image and would be
-          picked whenever it sorts below the real one.
+struct module_base_state {
+  const char *elf;
+  bool want_basename;
+  size_t whole_size;
+  void *base;
+  bool found;
+};
 
-          A bare soname is matched against the last path component, since the
-          caller has no directory to compare against and every mapped path has
-          one. */
+static bool find_module_base_visitor(const struct map_entry *entry, void *userdata) {
+  struct module_base_state *st = (struct module_base_state *)userdata;
+
+  if (entry->path == NULL || entry->path[0] == '[') return true;
+
+  const char *base = strrchr(entry->path, '/');
+  base = base == NULL ? entry->path : base + 1;
+
+  bool matched = st->want_basename ? strcmp(base, st->elf) == 0
+                                   : strcmp(entry->path, st->elf) == 0;
+  if (!matched) return true;
+
+  /* Skip whole-file data mappings of the same path; we want the loaded image. */
+  uintptr_t span = entry->end - entry->start;
+  if (span >= st->whole_size && span - st->whole_size < 4096) return true;
+
+  if (entry->start < entry->offset) return true;
+
+  st->base = (void *)(entry->start - entry->offset);
+  st->found = true;
+
+  return false;
+}
+
+/* Stream /proc/self/maps via scan_maps_safe to resolve load base without per-line allocations. */
 static bool _find_module_base(ElfImg *img) {
-  /* INFO: The reader that leaves no trace. This runs inside the injected
-            process, which is exactly where a read of /proc/self/maps is
-            something a detector can look for: the plain reader updates the
-            file's access time, and the fork-based one hands the descriptor
-            over from a child instead. It costs a fork per lookup, which is
-            why the tracer and the daemon keep using the plain one - their
-            reads are their own and nobody is watching them. */
-  struct maps_info *maps = parse_maps_safe("self");
-  if (maps == NULL) {
+  struct module_base_state st = {
+    .elf = img->elf,
+    .want_basename = strchr(img->elf, '/') == NULL,
+    .whole_size = img->size,
+    .base = NULL,
+    .found = false
+  };
+
+  if (!scan_maps_safe("self", find_module_base_visitor, &st)) {
     LOGE("Failed to read maps for %s", img->elf);
 
     return false;
   }
 
-  bool want_basename = strchr(img->elf, '/') == NULL;
+  if (st.found) img->base = st.base;
 
-  /* INFO: The size of the whole file, used to recognise the plain file view
-            this process may already hold of the same library: it spans the file
-            and nothing else, where a loaded image has a header map first and
-            segments after it. It is never zero - the caller has already
-            rejected files that do not hold a header. */
-  size_t whole_size = img->size;
-
-  bool found = false;
-
-  for (size_t i = 0; i < maps->length && !found; i++) {
-    const struct map_entry *entry = &maps->maps[i];
-
-    if (entry->path == NULL || entry->path[0] == '[') continue;
-
-    const char *base = strrchr(entry->path, '/');
-    base = base == NULL ? entry->path : base + 1;
-
-    bool matched = want_basename ? strcmp(base, img->elf) == 0
-                                 : strcmp(entry->path, img->elf) == 0;
-    if (!matched) continue;
-
-    /* INFO: Skipped for the reason above: a file-sized mapping of the same path
-              is data, not the image the linker loaded. */
-    uintptr_t span = entry->end - entry->start;
-    if (span >= whole_size && span - whole_size < 4096) continue;
-
-    /* INFO: Every file offset in a dynamic image is relative to the load bias,
-              so this yields it from any segment - the header mapping does not
-              have to be present, nor listed first. */
-    if (entry->start < entry->offset) continue;
-
-    img->base = (void *)(entry->start - entry->offset);
-    found = true;
-  }
-
-  free_maps(maps);
-
-  return found;
+  return st.found;
 }
 
-/* INFO: One predicate for every table the linear scan walks, so the counting
-          pass below and the filling pass in _load_symtabs() cannot disagree on
-          which symbols exist.
-
-          SHN_UNDEF is excluded here as well as in the original file-symtab
-          filter: such a symbol is a declaration the linker never resolved, so
-          its st_value is 0 and turning it into an address would hand the caller
-          a NULL it would then call. */
+/* Shared predicate for symbol counting and loading; excludes unresolved SHN_UNDEF entries. */
 static bool collectable_symbol(ElfW(Sym) *sym, size_t strtab_size) {
   if (sym->st_name == 0 || sym->st_name >= strtab_size) return false;
   if (sym->st_shndx == SHN_UNDEF) return false;
@@ -346,11 +287,7 @@ static bool collectable_symbol(ElfW(Sym) *sym, size_t strtab_size) {
 static size_t calculate_valid_symtabs_amount(ElfImg *img) {
   size_t count = 0;
 
-  /* INFO: .dynsym is counted next to .symtab and the mini-debug table, which is
-            what lets a prefix lookup or a forEach walk reach the exported
-            symbols of a stripped library at all - those keep .dynsym after
-            .symtab is gone. The flags are the same ones _load_symtabs fills by,
-            so the two passes cannot disagree on which symbols exist. */
+  /* Include .dynsym alongside .symtab and mini-debug for stripped libraries. */
   bool has_file_symtab = img->symtab_start != NULL && img->symstr_offset_for_symtab != 0 && img->symtab_count > 0;
   bool has_dynsym = img->dynsym_start != NULL && img->dynsym_count > 0 && img->strtab_start != NULL && img->strtab != NULL;
   if (!has_file_symtab && !has_dynsym && img->dd_symtab_start == NULL) {
@@ -363,10 +300,7 @@ static size_t calculate_valid_symtabs_amount(ElfImg *img) {
   if (has_file_symtab && img->symtab && img->section_header && img->symtab->sh_link < img->header->e_shnum)
     symtab_str_shdr = img->section_header + img->symtab->sh_link;
 
-  /* INFO: collectable_symbol is the one predicate - it bounds the name
-            offset against the string table's own size, so no separate check
-            is written out here (and a broken table does not log a warning
-            per symbol, which a large one could spin for minutes). */
+
   if (has_file_symtab) for (ElfW(Off) i = 0; i < img->symtab_count; i++) {
     if (collectable_symbol(&img->symtab_start[i], symtab_str_shdr != NULL ? symtab_str_shdr->sh_size : SIZE_MAX))
       count++;
@@ -1139,73 +1073,17 @@ static ElfW(Addr) getSymbOffset(ElfImg *img, const char *name, unsigned char *sy
 }
 
 #ifdef __aarch64__
-  /* INFO: Struct containing information about hardware capabilities used in resolver. This
-             struct information is pulled directly from the AOSP code.
-
-     SOURCES:
-      - https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/include/sys/ifunc.h#53
-  */
+  /* From AOSP bionic sys/ifunc.h. */
   struct __ifunc_arg_t {
     unsigned long _size;
     unsigned long _hwcap;
     unsigned long _hwcap2;
   };
 
-  /* INFO: This is a constant used in the AOSP code to indicate that the struct __ifunc_arg_t
-             contains hardware capabilities.
-
-     SOURCES:
-      - https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/include/sys/ifunc.h#74
-  */
   #define _IFUNC_ARG_HWCAP (1ULL << 62)
-#elif defined(__riscv)
-  /* INFO: Struct used in Linux RISC-V architecture to probe hardware capabilities.
-
-     SOURCES:
-      - https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/kernel/uapi/asm-riscv/asm/hwprobe.h#10
-  */
-  struct riscv_hwprobe {
-    int64_t key;
-    uint64_t value;
-  };
-
-  /* INFO: This function is used in the AOSP code to probe hardware capabilities on RISC-V architecture
-             by calling the syscall __NR_riscv_hwprobe and passing the parameters that will filled with
-             the device hardware capabilities.
-
-     SOURCES:
-      - https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/bionic/vdso.cpp#86
-  */
-  int __riscv_hwprobe(struct riscv_hwprobe *pairs, size_t pair_count, size_t cpu_count, unsigned long *cpus, unsigned flags) {
-    register long a0 __asm__("a0") = (long)pairs;
-    register long a1 __asm__("a1") = pair_count;
-    register long a2 __asm__("a2") = cpu_count;
-    register long a3 __asm__("a3") = (long)cpus;
-    register long a4 __asm__("a4") = flags;
-    register long a7 __asm__("a7") = __NR_riscv_hwprobe;
-
-    __asm__ volatile(
-      "ecall"
-      : "=r"(a0)
-      : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(a4), "r"(a7)
-    );
-
-    return -a0;
-  }
-
-  /* INFO: This is a function pointer type that points how the signature of the __riscv_hwprobe
-             function is.
-
-     SOURCES:
-      - https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/include/sys/hwprobe.h#62
-  */
-  typedef int (*__riscv_hwprobe_t)(struct riscv_hwprobe *__pairs, size_t __pair_count, size_t __cpu_count, unsigned long *__cpus, unsigned __flags);
 #endif
 
-/* INFO: An ifunc (indirect function) does not execute the code itself: it leads
-         to another function chosen for the hardware, so resolving one means
-         calling its resolver. Based on AOSP's bionic, which does the same for
-         the linker. */
+/* Invoke the STT_GNU_IFUNC resolver (matching AOSP bionic linker ABI). */
 static ElfW(Addr) handle_indirect_symbol(ElfImg *img, ElfW(Off) offset) {
   ElfW(Addr) resolver_addr = (ElfW(Addr))((uintptr_t)img->base + offset - img->bias);
 
@@ -1219,10 +1097,6 @@ static ElfW(Addr) handle_indirect_symbol(ElfImg *img, ElfW(Off) offset) {
     };
 
     return ((ifunc_resolver_t)resolver_addr)(args._hwcap | _IFUNC_ARG_HWCAP, &args);
-  #elif defined(__riscv)
-    typedef ElfW(Addr) (*ifunc_resolver_t)(uint64_t, __riscv_hwprobe_t, void *);
-
-    return ((ifunc_resolver_t)resolver_addr)(getauxval(AT_HWCAP), __riscv_hwprobe, NULL);
   #else
     typedef ElfW(Addr) (*ifunc_resolver_t)(void);
 
