@@ -464,7 +464,7 @@ int fork_dont_care() {
   return pid;
 }
 
-/* Forward PLT/GOT lookup to rust/vexcore/src/got.rs. */
+/* Forward PLT/GOT lookup to vexcore_got_offset() in vexcore.c. */
 static bool find_jump_slot_got_offset(const char *elf_path, const char *symbol, uintptr_t *out_bias, uintptr_t *out_got_off) {
   uint64_t bias = 0;
   uint64_t got_off = 0;

@@ -203,7 +203,7 @@ static bool parse_gnu_debugdata(ElfImg *img, const uint8_t *data, size_t size) {
   return false;
 }
 
-/* Hash and lookup implementations live in rust/vexcore (see vexcore.h). */
+/* Hash and lookup implementations live in vexcore.c (see vexcore.h). */
 
 static ElfW(Shdr) *offsetOf_Shdr(ElfW(Ehdr) *head, ElfW(Off) off) {
   return (ElfW(Shdr) *)(((uintptr_t)head) + off);
@@ -982,7 +982,7 @@ static bool _load_symtabs(ElfImg *img) {
   return true;
 }
 
-/* INFO: The GNU hash lookup, forwarded to the Rust half (see vexcore.h).
+/* INFO: The GNU hash lookup, forwarded to vexcore.c (see vexcore.h).
 
          What stays here needs to know what an ElfImg is: which fields hold the
          tables, and which must be present before any of them is worth reading.

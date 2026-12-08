@@ -36,7 +36,8 @@ COMMON_LDFLAGS = -Wl,--build-id=sha1 -Wl,--no-rosegment                   \
 				 -Wl,--gc-sections
 
 COMMON_SRCS = src/common/daemon.c src/common/elf_util.c   \
-			  src/common/misc.c src/common/socket_utils.c
+			  src/common/misc.c src/common/socket_utils.c \
+			  src/common/vexcore.c
 INJECTOR_SRCS = src/injector/cpp_strings.c src/injector/entry.c \
 				src/injector/hiding.c src/injector/hook.c \
 				src/injector/jni_hook.c src/injector/module_api.c \
@@ -77,8 +78,6 @@ clean:
 	rm -rf $(BUILD_DIR)/obj/$(BUILD_TYPE)/loader
 	rm -rf $(BUILD_DIR)/obj/$(BUILD_TYPE)/plti
 	rm -rf $(BUILD_DIR)/obj/$(BUILD_TYPE)/csoloader
-	rm -rf $(BUILD_DIR)/obj/$(BUILD_TYPE)/vexcore
-	rm -rf $(BUILD_DIR)/obj/$(BUILD_TYPE)/vexcore-target
 
 # Both engines are built by their own Makefiles in a sub-make, which this one
 # cannot see into: without a prerequisite the library would be built once and
@@ -133,18 +132,18 @@ $(LIBCOMMON): $(COMMON_OBJS) $(LZMA_OBJS)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
-$(LIBZYGISK): $(INJECTOR_OBJS) $(LIBCOMMON) $(VEXCORE_LIB) $(PLTI_LIB) $(CSOLOADER_LIB)
+$(LIBZYGISK): $(INJECTOR_OBJS) $(LIBCOMMON) $(PLTI_LIB) $(CSOLOADER_LIB)
 	@mkdir -p $(dir $@)
 	$(CC_ARCH) -fPIC -shared -Wl,-soname,libzygisk.so                     \
 		$(COMMON_LDFLAGS) $(TYPE_LDFLAGS) -nostartfiles                   \
-		$(INJECTOR_OBJS) $(LIBCOMMON) $(VEXCORE_LIB)                      \
+		$(INJECTOR_OBJS) $(LIBCOMMON)                                     \
 		$(PLTI_LIB) $(CSOLOADER_LIB)                                      \
 		-llog -lm -o $@
 
-$(LIBPTRACE): $(PTRACER_OBJS) $(LIBCOMMON) $(VEXCORE_LIB)
+$(LIBPTRACE): $(PTRACER_OBJS) $(LIBCOMMON)
 	@mkdir -p $(dir $@)
 	$(CC_ARCH) $(COMMON_LDFLAGS) $(TYPE_LDFLAGS) \
-		$(PTRACER_OBJS) $(LIBCOMMON) $(VEXCORE_LIB) -llog -lm -o $@
+		$(PTRACER_OBJS) $(LIBCOMMON) -llog -lm -o $@
 
 $(LIBZYGISK_STRIPPED): $(LIBZYGISK)
 	@mkdir -p $(dir $@)
