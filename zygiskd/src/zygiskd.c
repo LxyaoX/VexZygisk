@@ -557,26 +557,34 @@ static void reload_modules(struct Context *restrict context) {
     names[at] = NULL;
   }
 
-  /* INFO: Whatever the snapshot still holds is new: appended after the last
-            slot, which is the only place an append cannot move anyone. */
+  /* Append all newly discovered modules in a single reallocation so existing indices stay stable. */
+  size_t new_count = 0;
   for (size_t s = 0; s < snapshot_len; s++) {
-    if (names[s] == NULL) continue;
+    if (names[s] != NULL) new_count++;
+  }
 
-    struct Module *grown = realloc(context->modules, (context->len + 1) * sizeof(struct Module));
-    if (grown == NULL) {
-      LOGE("Failed growing the module table for \"%s\"", names[s]);
-
-      close(lib_fds[s]);
-      free(names[s]);
-
-      continue;
+  if (new_count > 0) {
+    struct Module *grown = NULL;
+    if (new_count <= SIZE_MAX / sizeof(struct Module) - context->len) {
+      grown = realloc(context->modules, (context->len + new_count) * sizeof(struct Module));
     }
-    context->modules = grown;
-
-    context->modules[context->len].name = names[s];
-    context->modules[context->len].lib_fd = lib_fds[s];
-    context->modules[context->len].companion = -1;
-    context->len++;
+    if (grown == NULL) {
+      LOGE("Failed growing the module table by %zu entries", new_count);
+      for (size_t s = 0; s < snapshot_len; s++) {
+        if (names[s] == NULL) continue;
+        close(lib_fds[s]);
+        free(names[s]);
+      }
+    } else {
+      context->modules = grown;
+      for (size_t s = 0; s < snapshot_len; s++) {
+        if (names[s] == NULL) continue;
+        context->modules[context->len].name = names[s];
+        context->modules[context->len].lib_fd = lib_fds[s];
+        context->modules[context->len].companion = -1;
+        context->len++;
+      }
+    }
   }
 
   send_daemon_info(context);

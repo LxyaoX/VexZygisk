@@ -54,14 +54,15 @@ bool switch_mount_namespace(pid_t pid) {
 }
 
 static bool write_sockcreate(const char *restrict path, const char *restrict context) {
-  FILE *sockcreate = fopen(path, "w");
+  FILE *sockcreate = fopen(path, "we");
   if (sockcreate == NULL) {
     LOGE("Failed to open %s with %d: %s", path, errno, strerror(errno));
 
     return false;
   }
 
-  if (fwrite(context, 1, strlen(context), sockcreate) != strlen(context)) {
+  size_t len = strlen(context);
+  if (fwrite(context, 1, len, sockcreate) != len) {
     LOGE("Failed to write to %s with %d: %s", path, errno, strerror(errno));
 
     fclose(sockcreate);
@@ -91,7 +92,7 @@ static bool get_current_attr(char *restrict output, size_t size) {
             buffer. */
   if (size == 0) return false;
 
-  FILE *current = fopen("/proc/self/attr/current", "r");
+  FILE *current = fopen("/proc/self/attr/current", "re");
   if (current == NULL) {
     LOGE("fopen: %s", strerror(errno));
 
@@ -136,7 +137,11 @@ void unix_datagram_sendto(const char *restrict path, const void *restrict buf, s
     goto restore;
   }
 
-  if (connect(socket_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+  int conn_ret;
+  do {
+    conn_ret = connect(socket_fd, (struct sockaddr *)&addr, sizeof(addr));
+  } while (conn_ret == -1 && errno == EINTR);
+  if (conn_ret == -1) {
     LOGE("connect: %s", strerror(errno));
 
     close(socket_fd);
@@ -144,11 +149,12 @@ void unix_datagram_sendto(const char *restrict path, const void *restrict buf, s
     goto restore;
   }
 
-  /* INFO: MSG_DONTWAIT keeps a wedged monitor from blocking the daemon in
-            send once its receive buffer fills: the status update is dropped
-            instead of stalling every zygote fork behind the request. The
-            datagram either lands on an alive socket or the loss is logged. */
-  if (send(socket_fd, buf, len, MSG_DONTWAIT) == -1) {
+  /* Non-blocking send prevents a stalled monitor from blocking zygote forks. */
+  ssize_t send_ret;
+  do {
+    send_ret = send(socket_fd, buf, len, MSG_DONTWAIT);
+  } while (send_ret == -1 && errno == EINTR);
+  if (send_ret == -1) {
     LOGE("send: %s", strerror(errno));
 
     close(socket_fd);
