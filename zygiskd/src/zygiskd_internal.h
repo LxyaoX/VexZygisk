@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#define DAEMON_EXCHANGE_TIMEOUT_SECS 3
+
 struct Module {
   char *name;
   int lib_fd;

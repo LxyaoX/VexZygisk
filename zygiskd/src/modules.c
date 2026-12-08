@@ -224,7 +224,6 @@ void free_modules(struct Context *restrict context) {
            request it makes (REZYGISKD_IO_TIMEOUT_SEC in the loader's
            daemon.c): serving a client for longer than that only delays every
            fork queued behind it, for a caller that has already given up. */
-#define DAEMON_EXCHANGE_TIMEOUT_SECS 3
 
 /* Forks a process that runs "zygiskd <mode> <fd>" and hands it the child end
    of a socket pair, so the companion keeps the daemon's SELinux domain.

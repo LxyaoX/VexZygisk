@@ -453,14 +453,14 @@ static void handle_init_event(int pid, long sigchld_status) {
     if (WPTEVENT(sigchld_status) == 0) {
       if (WSTOPSIG(sigchld_status) != SIGSTOP && WSTOPSIG(sigchld_status) != SIGTSTP && WSTOPSIG(sigchld_status) != SIGTTIN && WSTOPSIG(sigchld_status) != SIGTTOU) {
         const char *sig_name = sigabbrev_np(WSTOPSIG(sigchld_status));
-        LOGW("Injecting signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", WSTOPSIG(sigchld_status));
+        LOGW("Injecting signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", (int)WSTOPSIG(sigchld_status));
 
         ptrace(PTRACE_CONT, pid, 0, WSTOPSIG(sigchld_status));
 
         return;
       } else {
         const char *sig_name = sigabbrev_np(WSTOPSIG(sigchld_status));
-        LOGW("Suppressing stop signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", WSTOPSIG(sigchld_status));
+        LOGW("Suppressing stop signal sent to init: %s %d", sig_name ? sig_name : "UNKNOWN", (int)WSTOPSIG(sigchld_status));
       }
     }
 
@@ -469,8 +469,6 @@ static void handle_init_event(int pid, long sigchld_status) {
 
   return;
 }
-
-/* INFO: The daemon this monitor forked, reporting its own exit.
 
 /* INFO: Whether this pid is one of the children the monitor has taken over.
          The table only ever holds live processes, so a pid found here has a
@@ -825,6 +823,7 @@ void sigchld_listener_stop() {
   sigchld_process_count = 0;
   sigchld_process_capacity = 0;
   sigchld_process_free = 0;
+}
 
 void init_monitor() {
   LOGI("VexZygisk %s", ZKSU_VERSION);
