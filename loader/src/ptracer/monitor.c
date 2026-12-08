@@ -224,15 +224,7 @@ bool rezygiskd_listener_init() {
          magnitude while still keeping a corrupted length from being trusted. */
 #define MONITOR_STRING_MAX (64u * 1024u)
 
-/* One datagram of the controller protocol, with a cursor.
-
-   A datagram is the only unit this socket delivers whole, so it is also the unit
-   parsed here: a record is never read across two wakeups, and one that arrives
-   without its first byte cannot be mistaken for another's middle.
-
-   The buffer is larger than the sender's builder: the kernel truncates a
-   datagram that does not fit, and the slack keeps a future larger record
-   parseable as a refusal rather than cut. */
+/* One controller datagram with a parse cursor; oversized buffer lets MSG_TRUNC reject overlong frames. */
 #define MONITOR_DGRAM_MAX (8u * 1024u)
 
 struct monitor_dgram {
@@ -311,14 +303,7 @@ static char *dgram_take_string(struct monitor_dgram *dgram, const char *what) {
          treating the interleave as a broken list. */
 static void dispatch_daemon_command(uint8_t cmd, struct monitor_dgram *dgram);
 
-/* INFO: The module list the daemon sends, one entry per datagram.
-
-         Every slot is allocated before anything is read into it, so the cleanup
-         path can walk the full lists - which is what the label at the end is
-         for, and why the failure paths jump to it rather than unwinding by
-         hand. A read that fails partway leaves the lists empty rather than half
-         filled: the status line says so instead of naming modules that were
-         never delivered. */
+/* Parse module list from daemon datagrams; any error unwinds cleanly to empty lists. */
 #define MONITOR_MODULES_MAX 4096u
 
 static void read_daemon_modules(uint32_t modules_len) {
@@ -489,15 +474,7 @@ static void dispatch_daemon_command(uint8_t cmd, struct monitor_dgram *dgram) {
 
       tracing_state = EXITING;
 
-      /* INFO: The only thing in this repository that sends this is the module's
-                own installer, which stops the monitor so that its rewrite of
-                module.prop cannot race the status line, and which does not
-                start one again in that session - the manager's own flow is
-                "install, then reboot". Nothing is injected from that moment to
-                the next boot, so the line the card keeps until then is the last
-                thing a user sees, and "user requested" read as "the module is
-                broken" for as long as it took to work out that the injection
-                had simply stopped at the install. */
+      /* Sent by the module installer before rewriting module.prop to avoid racing status updates. */
       monitor_stop_reason = "an update was installed - reboot to start it";
 
       update_status(NULL);
@@ -510,16 +487,7 @@ static void dispatch_daemon_command(uint8_t cmd, struct monitor_dgram *dgram) {
 
       status.zygote_injected = true;
 
-      /* INFO: A zygote that ran far enough to report back was injected, so
-                the restarts counted before it were not a crash loop. Only a
-                zygote that dies between its exec and this report keeps
-                counting, which is what the guard is for.
-
-                WebView's zygote is why this reset exists: it runs as the same
-                binary and restarts on its own schedule, and it reports back
-                exactly like the main one - so a device that merely used
-                WebView often enough was read as a crash loop and had its
-                injection shut off on it. */
+      /* Successful injection clears the crash-loop counter (including routine WebView zygote restarts). */
       count_zygote = 0;
 
       update_status(NULL);
@@ -611,23 +579,16 @@ void rezygiskd_listener_callback() {
 }
 
 void rezygiskd_listener_stop() {
-  if (monitor_sock_fd >= 0) close(monitor_sock_fd);
-  monitor_sock_fd = -1;
+  if (monitor_sock_fd >= 0) {
+    close(monitor_sock_fd);
+    monitor_sock_fd = -1;
+    unlink(ZYGISK_CONTROLLER_SOCKET);
+  }
 }
 
 #define MAX_RETRY_COUNT 5
 
-/* Left behind by the module's post-fs-data.sh when it finds this monitor
-   already running, which only happens when the boot stages have just been
-   replayed around a session that stayed up.
-
-   That mark is the one thing that tells a soft reboot apart from a crash on
-   this side: both are a zygote that went away and came back. Counting a soft
-   reboot towards the crash-loop stop is what shuts injection off after
-   MAX_RETRY_COUNT of them in a row, and a single reboot costs more than one
-   count - the classic
-   zygote binary is also what the WebView zygote runs as, and the reboot
-   restarts both. */
+/* Marker written by post-fs-data.sh during soft reboot so restarts do not trip the crash-loop guard. */
 #define SOFT_REBOOT_MARKER ZYGISK_TMP_PATH "/soft-reboot"
 
 static bool should_stop_inject() {
@@ -666,15 +627,7 @@ static bool should_stop_inject() {
 /* INFO: When the current daemon was forked, on the monotonic clock. */
 static struct timespec daemon_forked_at = {};
 
-/* A daemon is reachable through its socket, not its pid: one whose socket file
-   was removed cannot be connected to, and answering "already running" for it
-   disables every module while the process looks healthy. A soft reboot does
-   exactly that, since post-fs-data.sh clears the directory while the previous
-   session's daemon is still up.
-
-   Only an outright missing file counts as gone. Any other failure - EACCES from
-   the policy, ELOOP, a transient ENOMEM - answers "present": reading it as
-   missing would kill a reachable daemon once per process start. */
+/* Treat a daemon as unreachable only on ENOENT/ENOTDIR (e.g. socket cleared by soft reboot). */
 static bool daemon_socket_present() {
   if (access(ZYGISK_CP_SOCKET, F_OK) == 0) return true;
 
@@ -982,19 +935,7 @@ pid_t monitor_parent_of(int pid) {
   return (pid_t)ppid;
 }
 
-/* A TRACEFORK monitor sees only the forks made after init was seized, so anything
-   already running when it starts is invisible to it: that is the whole of a
-   late-load session, and of a monitor that had to be restarted.
-
-   Such a process cannot be taken over in place - every injection entry point
-   waits on a start-up step it took minutes ago - so it is respawned instead: init
-   forks a fresh one that the normal fork path catches, and a zygote restart also
-   replays the boot stages and re-forks system_server, which is the one-time
-   "soft restart" a late-load user otherwise triggers by hand.
-
-   On a normal boot the scan finds nothing, because the monitor is up before init
-   execs the target. A target is identified by its executable, its parent being
-   init, and being the lowest-pid match; none of the three is enough alone. */
+/* Respawn pre-existing targets (late-load / monitor restart) so init forks a fresh one under TRACEFORK. */
 static void respawn_stale_targets(void) {
   DIR *proc = opendir("/proc");
   if (proc == NULL) {
@@ -1003,14 +944,7 @@ static void respawn_stale_targets(void) {
     return;
   }
 
-  /* The whole directory is read before anything is killed, and the target is
-     killed once - the lowest pid that matched. It cannot be a kill-as-you-go
-     scan: every app process reads back as app_process64, and more than one init
-     service uses that executable, so whichever entry came first would be the one
-     killed. Restricting to init's children removes the app processes, and the
-     lowest pid is the zygote rather than a later on-demand service. Killing once
-     also cannot loop, since a target init starts during the scan has a higher
-     pid. */
+  /* Scan /proc completely first and kill only the lowest-PID init child per target. */
   pid_t stale_zygote = 0;
 
   struct dirent *entry;
@@ -1044,15 +978,7 @@ static void respawn_stale_targets(void) {
   kill(stale_zygote, SIGKILL);
 }
 
-/* INFO: A child this monitor traces rather than one it spawned: the init it
-         seized. Two things matter here - the forks init makes, which is how the
-         monitor learns about the processes worth injecting, and the stop signals
-         it receives, which have to be passed through with the signal intact, or
-         suppressed when they are the job-control ones the zygote has no handler
-         for.
-
-         Every return in here means this child is done with, which is what the
-         loop this was lifted out of did with a continue. */
+/* Handle ptrace events from seized init (TRACEFORK notifications and signal pass-through). */
 static void handle_init_event(int pid, long sigchld_status) {
   /* INFO: init going away is the end of the session this monitor was tracing
             for - the system is rebooting its userspace and no fork will be
@@ -1228,16 +1154,7 @@ static void tracked_slot_release(pid_t pid) {
   }
 }
 
-/* One hand-off in progress.
-
-   It is two halves: the first runs where the exec was seen and asks for the
-   stop, the second runs when the SIGCHLD drain delivers it and launches the
-   tracer. Between the two the event loop is free, which is why it is not the
-   single blocking waitpid this used to be.
-
-   The entry keeps the child's tracked slot alive: the drain routes by that
-   table, and the stop that completes the hand-off is one of the child's own
-   events. */
+/* Async two-phase tracer hand-off: request SIGSTOP on exec, launch tracer on SIGCHLD stop. */
 struct pending_handover {
   /* Zero means the slot is free; pids are never 0. */
   pid_t pid;
@@ -1289,14 +1206,7 @@ static void pending_handovers_abandon(void) {
   }
 }
 
-/* The first half of the hand-off, run where the exec was seen: decide whether
-         this monitor owns the process and ask for the stop.
-
-         True means a hand-off is pending for the pid - the caller must keep
-         the child's tracked slot, because the stop that completes the
-         hand-off arrives as one of its events. False means the process is
-         nobody's to take or the hand-off could not be started, and the caller
-         lets it run. */
+/* Phase 1 of hand-off on exec: request SIGSTOP if target is eligible; returns true when pending. */
 static bool hand_over_begin(pid_t pid, const char *program) {
   if (tracing_state != TRACING) {
     LOGD("Stopped injecting %d because status is not set to tracing", pid);
@@ -1347,15 +1257,7 @@ static bool hand_over_begin(pid_t pid, const char *program) {
   return true;
 }
 
-/* INFO: The stop of a child the monitor already owns: the completion half of
-         a pending hand-off when there is one, the start of one on an exec,
-         and a plain let-it-run for anything else.
-
-         The slot goes back and a process that is still stopped is let run,
-         and both happen on every path - including the ones that only log a
-         problem. The single exception is a process the tracer has taken:
-         launch_tracer leaves it stopped for the tracer on purpose, and
-         detaching it here would take it back. */
+/* Handle stop of a tracked child: finish pending hand-off, start hand-off on exec, or detach. */
 static void handle_tracked_stop(pid_t pid, int wstatus) {
   struct pending_handover *pending = pending_handover_find(pid);
 
@@ -1502,14 +1404,7 @@ void sigchld_listener_callback() {
         continue;
       }
 
-      /* INFO: A process that has already exited is not "newly attached": there
-                is nothing left to set ptrace options on, and a slot taken here
-                is never handed back. This is the path a replaced daemon takes -
-                the daemon branch above no longer matches it, because the pid it
-                was recorded under already names the replacement. Letting it
-                fall through would leak that slot and, once the kernel hands the
-                pid to somebody else, make an unrelated process look like one
-                that is already under trace. */
+      /* Ignore already-exited children (e.g. replaced daemon) so we never leak a tracked slot. */
       if (WIFEXITED(sigchld_status) || WIFSIGNALED(sigchld_status)) continue;
 
       LOGV("New process %d attached", pid);
@@ -1633,9 +1528,12 @@ int send_control_command(enum rezygiskd_command cmd) {
   }
 
   uint8_t cmd_op = cmd;
-  ssize_t nsend = sendto(sockfd, (void *)&cmd_op, sizeof(cmd_op), 0, (struct sockaddr *)&addr, (socklen_t)socklen);
+  ssize_t nsend;
+  do {
+    nsend = sendto(sockfd, (void *)&cmd_op, sizeof(cmd_op), 0, (struct sockaddr *)&addr, (socklen_t)socklen);
+  } while (nsend == -1 && errno == EINTR);
 
   close(sockfd);
 
-  return nsend != sizeof(cmd_op) ? -1 : 0;
+  return nsend != (ssize_t)sizeof(cmd_op) ? -1 : 0;
 }
