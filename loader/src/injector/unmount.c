@@ -229,13 +229,7 @@ bool revert_root_traces_here(void) {
 
     traces.items[traces.len] = all.items[i];
 
-    /* INFO: The entry now belongs to the trace list, detaching it keeps the
-              cleanup below from freeing it twice. From here on the strings it
-              named are gone from `all` while `all.len` still counts the entry,
-              so it reads back as a NULL target: anything that has to look at
-              the whole table must run before this loop, and none of it after.
-              (`all` is released on the next statement, which is what makes the
-              hand-over safe - keep it that way.) */
+    /* Transfer ownership of entry strings to `traces` before freeing `all`. */
     all.items[i].root = NULL;
     all.items[i].target = NULL;
     all.items[i].source = NULL;
@@ -261,19 +255,7 @@ bool revert_root_traces_here(void) {
   for (size_t i = 0; i < traces.len; i++) {
     const char *target = traces.items[i].target;
 
-    /* INFO: MNT_DETACH, deliberately. A detached mount disappears from this
-              namespace's mount tree while the filesystem instance stays alive
-              for whoever already holds a reference, which is exactly what
-              hiding a trace is meant to mean: the paths stop resolving to the
-              overlay, yet nothing built on top of it is torn down. A plain
-              umount2(target, 0) reaches further than that. Root solution
-              overlays carry the source name of the solution and, on a
-              metamodule setup, cover system paths as well - framework and
-              provider resources among them - so unmounting one for real
-              leaves WebView looking at a path its own mountinfo still claims
-              is overlaid and it fails to initialize, which surfaces as blank
-              module WebUIs. The lazy detach hides the same set without
-              breaking them. */
+    /* Use MNT_DETACH so open references (e.g. WebView resources) stay valid. */
     if (umount2(target, MNT_DETACH) == 0) {
       LOGV("Reverted %s (mount id %u)", target, traces.items[i].id);
 
@@ -293,15 +275,7 @@ bool revert_root_traces_here(void) {
   return complete;
 }
 
-/* INFO: bionic parses a mount table one line at a time into a single static
-         buffer, and whatever that buffer held when the zygote forked is what
-         every application inherits - read while the zygote still carried the
-         module mounts, so a process whose mount tree was cleaned afterwards
-         can still read them straight out of its own libc. No mount operation
-         reaches that buffer; the only way to replace its content is to parse a
-         mount table here, which leaves the last line of it behind. Specialize
-         time is when the tree is already the cleaned one, and it is before the
-         application gets to observe the buffer in any other state. */
+/* Overwrite bionic's static getmntent() line buffer with the post-unmount mount table. */
 bool refresh_mount_line(void) {
   FILE *mounts = setmntent("/proc/self/mounts", "r");
   if (mounts == NULL) {

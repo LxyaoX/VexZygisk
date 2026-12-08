@@ -30,22 +30,7 @@ static bool path_is(const char *path, const char *name) {
          memcmp(path, name, name_len) == 0;
 }
 
-/* Whether this process has to stop naming `map` in its own maps listing.
-
-   Named for the question, not for where the mapping comes from: the answer is
-   yes for the injector's own library and for a module library, and no for
-   everything else under the module directory.
-
-   The device decides a path: a module library only counts while it sits on
-   /data, since a bind mount or an sdcard can put the same names elsewhere.
-
-   Shared mappings are left alone: turning one into a private copy would leave
-   the process holding a stale view of someone else's memory.
-
-   The injector's own mapping is included, and must be: it was mapped from the
-   file on /data, so its maps entry names that file. Replacing the mapping this
-   code runs from is safe because the copy is the same bytes at the same
-   address, moved in with its permissions already set. */
+/* Match private /data mappings belonging to the injector or module libraries. */
 static bool map_is_a_trace(const struct map_entry *map, dev_t data_dev) {
   const char *path = map->path;
 
@@ -65,14 +50,7 @@ static bool map_is_a_trace(const struct map_entry *map, dev_t data_dev) {
   return strncmp(path, ADB_PREFIX, sizeof(ADB_PREFIX) - 1) == 0;
 }
 
-/* INFO: One mapping selected for hiding, collected while the maps stream is
-         read and acted on after it has closed. A hidden process is a running
-         one: replacing a mapping with mremap splits and merges the vmas the
-         stream is still walking, and an entry read from a table that changed
-         under its reader describes a range this code would then mprotect or
-         remap blind - which is how a read-only remnant can land on memory as
-         unrelated as bionic's own atexit array and take a process tree down
-         with it (issue #30). */
+/* Snapshot target ranges before remapping so VMA edits cannot shift the maps walk (issue #30). */
 struct hide_target {
   void *start;
   size_t size;
@@ -139,17 +117,7 @@ static bool collect_one_map(const struct map_entry *map, void *userdata) {
   return true;
 }
 
-/* The name the copy is given, and the reason it is that name.
-
-   An anonymous executable mapping is a signature of its own - a scan for
-   PROT_EXEC regions with nothing behind them finds it - so the copy is mapped
-   from a memfd named after the runtime's own JIT cache: an executable mapping
-   every process already carries.
-
-   "jit-zygote-cache" rather than "jit-cache" because the name carrying "zygote"
-   is the zygote's own, so an application is the last place a scan expects a
-   second one. Every replacement in a process is a range of the same memfd,
-   since the inode behind each name has to agree with the others. */
+/* Shared memfd backing name used for replaced mappings within a process. */
 #define HIDE_MEMFD_NAME "jit-zygote-cache"
 
 /* INFO: memfd_create() only reaches bionic from API 30, while common.mk builds
@@ -194,13 +162,7 @@ static int hide_backing_memfd(void) {
     return -1;
   }
 
-  /* INFO: Whether this process may map the memfd executable is policy, and the
-            answer picks the backing for every replacement that follows. It is
-            asked once, on one page. The grant that lets a process make
-            anonymous memory executable is not the one that covers a file, so a
-            device where the anonymous copy works can still refuse this one -
-            and there the older behaviour is the fallback rather than a
-            failure, or hiding would stop working altogether. */
+  /* Probe executable memfd policy once; fall back to anonymous mapping if denied. */
   size_t page = (size_t)sysconf(_SC_PAGESIZE);
   void *probe = MAP_FAILED;
 
@@ -226,18 +188,7 @@ static int hide_backing_memfd(void) {
   return fd;
 }
 
-/* INFO: A library that is still mapped - the injector itself and every module
-         library the loader abandons rather than unloads - names its own file in
-         /proc/self/maps. The mapping is replaced with a copy of the same bytes
-         at the same address, so the library keeps running out of the same place
-         and the name is gone.
-
-         One exit for what has been taken, and the taking starts at the copy:
-         everything before it returns where it stands, and the three failures
-         after it go through `cleanup:` instead of undoing the earlier steps
-         each in their own words - which is the shape that leaves a mapping
-         readable, or a copy behind, the once a path is edited and its
-         neighbours are not. */
+/* Replace a file-backed mapping in-place with an identical copy at the same address. */
 static bool hide_map(struct hide_target *target) {
   size_t size = target->size;
 
@@ -392,21 +343,8 @@ bool hide_module_maps(void) {
 
   free_hide_state(&state);
 
-  /* INFO: The descriptor is scaffolding, not part of the hiding. Every copy
-            was mmap'd MAP_SHARED from it and then moved into place, so each
-            replaced range holds its own reference to the memfd's file and the
-            maps line keeps naming /memfd:jit-zygote-cache after the fd is
-            gone - closing it changes nothing an on-device scan can see.
-
-            Leaving it open, on the other hand, is fatal in an app zygote.
-            Those processes fork their sandboxed children through the zygote
-            descriptor machinery (ForkCommon -> FileDescriptorTable::Restat),
-            which walks /proc/self/fd and rejects any descriptor whose symlink
-            is not on Android's allowlist. A memfd named jit-zygote-cache is
-            not on it - only /memfd:/boot-image-methods.art is - so the fork
-            aborts with "Not allowlisted (N): /memfd:jit-zygote-cache (deleted)"
-            and the browser that owns that zygote ends up with no network. The
-            fd is closed before the process ever reaches that fork. */
+  /* Close the memfd immediately: existing VMAs keep their own references, and an open
+     memfd fails Android's FileDescriptorTable::Restat allowlist during app-zygote fork. */
   if (hide_memfd != -1) {
     close(hide_memfd);
     hide_memfd = -1;

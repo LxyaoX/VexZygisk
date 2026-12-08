@@ -14,15 +14,7 @@
 #include "../utils.h"
 #include "apatch.h"
 
-/* INFO: APatch (https://github.com/bmax121/APatch) is a KernelPatch based root
-         solution. Its per-package policy lives in /data/adb/ap/package_config, a
-         CSV with the header pkg,exclude,allow,uid,to_uid,sctx. The kernel keys
-         both lists by the uid alone, and a work profile is a row of its own that
-         carries that profile's user offset, so a row is matched by its uid
-         exactly; to_uid is the uid a granted process switches to, never a bound
-         of a range. The manager is me.bmax.apatch, and FolkPatch (an APatch
-         branch) ships its own as me.yuki.folk. Kernel-side authorization goes
-         through the KernelPatch supercall interface and is not touched here. */
+/* APatch/FolkPatch policy reader for /data/adb/ap/package_config (keyed by exact uid). */
 #define AP_BIN_DIR "/data/adb/ap/bin/apd"
 #define AP_CONFIG_FILE "/data/adb/ap/package_config"
 #define AP_MANAGER_PKG "me.bmax.apatch"
@@ -160,14 +152,7 @@ static size_t ap_read_package_config(struct ap_package_entry *out, size_t max_ro
   return rows;
 }
 
-/* INFO: This file is walked for every process flag query, that is, for every
-         fork off zygote. The parsed rows are cached and the cache is
-         invalidated on the file's stat identity, so a grant takes effect as
-         soon as APatch rewrites the config (which lands on a fresh inode via
-         tmp + rename). The stat of the parsed file is kept as the call returned
-         it and compared field by field, so no field is read back through a
-         narrower type than the one it was stored as. The daemon serves one
-         request at a time, so the cache needs no lock. */
+/* Cache parsed package_config rows and invalidate on stat change (single-threaded daemon). */
 struct ap_config_cache {
   bool valid;
   struct stat stat;
@@ -252,16 +237,7 @@ void ap_uid_query_root(uid_t uid, bool *granted_root, bool *should_umount) {
   }
 }
 
-/* INFO: The manager may be installed for any user profile, so both /data/user
-         and /data/user_de are scanned (the device owner's profile lives at
-         /data/user/0). FolkPatch keeps the layout but ships its manager under
-         me.yuki.folk.
-
-         Unlike KernelSU there is no manager marker to read, so this walks
-         directories - and a walk that never ran must not be read as "not the
-         manager": that answer sends the process down the denylist path, where
-         the module tree is reverted out of its own namespace and every WebUI it
-         opens renders blank. */
+/* Scan /data/user and /data/user_de for APatch/FolkPatch manager UIDs across all profiles. */
 static enum uid_manager_state ap_scan_base_for_manager(const char *base, uid_t uid) {
   DIR *dir = opendir(base);
   if (dir == NULL) return UID_MANAGER_UNKNOWN;
