@@ -114,15 +114,7 @@ DCL_PRE_POST(nativeForkSystemServer);
 
 #undef DCL_PRE_POST
 
-/* INFO: True in the processes that have to run the specialise pipeline: the
-           child of a successful fork, and the in-place path
-           (nativeSpecializeAppProcess never forks, it specialises the caller).
-
-           The parked value rz_init() writes is -1, and a failed fork leaves the
-           very same -1, so the pid alone cannot tell "no fork happened" from
-           "the fork failed". Reading the second as a child sends the parent -
-           which is the zygote itself - through specialisation and then through
-           rz_cleanup's self-unmap. The flag is what separates them. */
+/* True when this process should run specialization (successful fork child or in-place path). */
 static inline bool is_zygote_child(struct zygisk_context *ctx) {
   return ctx->pid == 0 || FLAG_GET(ctx, SPECIALIZE_IN_PLACE);
 }
@@ -308,14 +300,7 @@ struct FileDescriptorInfo {
   const bool is_sock;
 };
 
-/* INFO: This hook avoids that umounted overlays made by root modules lead to Zygote
-           to Abort its operation as it cannot open anymore.
-
-   SOURCES:
-     - https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-14.0.0_r1/core/jni/fd_utils.cpp#346
-     - https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-14.0.0_r1/core/jni/fd_utils.cpp#544
-     - https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-14.0.0_r1/core/jni/com_android_internal_os_Zygote.cpp#2329
-*/
+/* Avoid aborting Zygote when an unmounted overlay fd can no longer be reopened. */
 DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo14ReopenOrDetach, void *_this, void *fail_fn) {
   const int fd = *(const int *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, fd));
   const void *file_path_std_string = (const void *)((uintptr_t)_this + offsetof(struct FileDescriptorInfo, file_path_storage));
@@ -373,14 +358,7 @@ DCL_HOOK_FUNC(void, _ZNK18FileDescriptorInfo10ReopenFile, void *_this, void *fai
 }
 
 static void unhook_functions(void);
-/* The teardown runs here, on the first pthread_attr_setstacksize of the main
-   thread: the last moment before the application executes code of its own, so
-   the hooks come off and the mappings stop naming anything before there is an
-   application around to look.
-
-   The injector itself was mapped by the tracer (ptracer.c), so the target's
-   linker never learned about it: no soinfo, no module counter, no handle left
-   to close. What is left to remove is the file name its mappings carry. */
+/* Run teardown on the first main-thread pthread_attr_setstacksize before app code executes. */
 DCL_HOOK_FUNC(int, pthread_attr_setstacksize, void *target, size_t size) {
   int res = old_pthread_attr_setstacksize((pthread_attr_t *)target, size);
   LOGV("Call pthread_attr_setstacksize in [tid, pid]: %d, %d", gettid(), getpid());
@@ -441,13 +419,7 @@ DCL_HOOK_FUNC(char *, strdup, const char *str) {
 }
 
 static void hook_unloader(void);
-/*
-  We want to be called after libart.so is loaded but before ART runs: too early
-  and it is not in the maps yet, too late and a thread using the PLT while it is
-  being hooked can crash. property_get is the trigger because it is called often.
-
-  Once that point has been reached, the remaining calls are ignored.
-*/
+/* Hook trigger fired via property_get once libart.so is loaded and before ART starts. */
 DCL_HOOK_FUNC(int, property_get, const char *key, char *value, const char *default_value) {
   hook_unloader();
 
@@ -768,14 +740,7 @@ static void free_plt_hook_list(void) {
   plt_hook_list_cap = 0;
 }
 
-/* The mapping table one batch of hook registrations shares.
-
-   A module registers its hooks in a row and then commits; each registration used
-   to read the maps afresh, which is a fork every time because the read has to
-   stay invisible. Nothing changes between two registrations of one batch.
-
-   The commit is not served from here: it walks a table of its own, so a library
-   mapped between the last register and the commit is visible. */
+/* Shared maps snapshot reused across a batch of v4 PLT hook registrations until commit. */
 static struct maps_info *plt_hook_maps_cache = NULL;
 
 static struct maps_info *plt_hook_take_maps(bool refresh) {
@@ -1380,13 +1345,7 @@ static void rz_run_modules_post(struct zygisk_context *ctx) {
     LOGD("Modules unloaded: %zu/%zu", modules_unloaded, zygisk_module_length);
 }
 
-/* INFO: The UID sent to the daemon must be the app's, not an isolated
-         service's: root implementations key off the app UID, so the isolated
-         one would bypass the denylist. Third-party apps and their isolated
-         processes always have app_data_dir; system apps may not, but they
-         rarely spawn isolated processes. Returns false when the directory
-         cannot be read, which abandons the specialization rather than sending
-         the daemon a UID that would bypass the denylist. */
+/* Resolve the owning app UID from app_data_dir for isolated processes so denylist matching works. */
 static bool resolve_app_uid(struct zygisk_context *ctx, uid_t *out_uid) {
   uid_t uid = *ctx->args.app->uid;
 
@@ -1426,13 +1385,7 @@ static bool resolve_app_uid(struct zygisk_context *ctx, uid_t *out_uid) {
   return true;
 }
 
-/* INFO: The first process started is the reference for the clean namespace,
-         captured before it does anything so the copy is clean yet keeps the
-         expected mounts. Built in every mode, not only when the revert is
-         off: the clean namespace is also what the webview zygote and every
-         refused in-place revert fall back to, and building it lazily would
-         let whichever process stumbles first donate its own mount tree as
-         the reference for the rest of the boot. */
+/* Capture the clean reference mount namespace from the first spawned process. */
 static void capture_clean_namespace(struct zygisk_context *ctx) {
   if ((ctx->info_flags & PROCESS_IS_FIRST_STARTED) != PROCESS_IS_FIRST_STARTED) return;
   if ((ctx->info_flags & PROCESS_ON_DENYLIST) == PROCESS_ON_DENYLIST) return;
@@ -1441,24 +1394,8 @@ static void capture_clean_namespace(struct zygisk_context *ctx) {
   update_mnt_ns(Clean, true);
 }
 
-/* Hides the mounts of a process the denylist covers.
-
-   An app zygote never gets the in-place revert, for two fatal reasons. Its mount
-   tree is what every renderer it later forks inherits, and umount2 inside it
-   detaches mounts its own mountinfo still names. And the copy of the tree made
-   here would be the only member of the namespace zygote itself unshares a few
-   statements later (MountEmulatedStorage), so the kernel tears it down and takes
-   the descriptors opened in between with it: zygote's socket fds read back as
-   "/null", and the next fork aborts with "Not allowlisted (N): /null" - a
-   browser with no sandboxed process, which is no network at all.
-
-   Both are switched into the daemon's cached clean namespace instead, which
-   never had the traces and outlives that unshare.
-
-   Everyone else gets the private copy first: unmounting without it would strip
-   the traces out of the namespace the zygote sits in, and every later fork would
-   inherit that. A refused revert, or the mode being off, falls back to the
-   namespace way. */
+/* Isolate mounts for denylisted processes: app zygotes switch to the cached clean namespace,
+   while regular apps unshare and revert in-place (falling back to the clean namespace). */
 static void isolate_denylisted(struct zygisk_context *ctx, bool is_app_zygote) {
   FLAG_SET(ctx, DO_REVERT_UNMOUNT);
 
@@ -1494,16 +1431,8 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
     setenv("ZYGISK_ENABLED", "1", 1);
   }
 
-  /* The mounts are updated before the modules run: in preSpecialize a module
-     still has the privileges to mount/umount/setns, and doing it afterwards
-     would discard what it set up.
-
-     WebView's app zygote is isolated even though the denylist never names it -
-     it forks its sandboxed children outside the specialization path and hands
-     them its own namespace, so left alone it keeps the root view while an
-     isolated process gets the clean one. An app zygote the denylist does name is
-     isolated for the same reason. Which isolation it gets is decided in
-     isolate_denylisted. */
+  /* Update mount namespace before preSpecialize so module mount changes are preserved;
+     WebView and denylisted app zygotes are also isolated here. */
   bool is_app_zygote = zygote_process_is_app_zygote(ctx->process);
   bool is_webview_zygote = ctx->process != NULL && strcmp(ctx->process, "webview_zygote") == 0;
   bool in_denylist = (ctx->info_flags & PROCESS_ON_DENYLIST) == PROCESS_ON_DENYLIST || is_webview_zygote;
@@ -1522,15 +1451,7 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
 static void rz_app_specialize_post(struct zygisk_context *ctx) {
   rz_run_modules_post(ctx);
 
-  /* INFO: Neither is a mount, so neither is reachable from the revert, and
-            both are only final once the modules have run: the libraries they
-            left mapped are known by then, and the mount table this process
-            hands to the application is already the cleaned one.
-
-            The condition is the revert flag and not the denylist bit: a module
-            can ask for the same revert on a process the denylist does not
-            name, and leaving that process's libraries and mount line behind
-            would be half a hide - a clearer signal than either state alone. */
+  /* Scrub bionic's getmntent buffer and hide remaining module mappings when revert is active. */
   if (FLAG_GET(ctx, DO_REVERT_UNMOUNT)) {
     refresh_mount_line();
 
@@ -1656,13 +1577,7 @@ static void rz_nativeForkAndSpecialize_post(struct zygisk_context *ctx) {
 static void rz_init(struct zygisk_context *ctx, JNIEnv *env, void *args) {
   spawn_pipeline_enter();
 
-  /* INFO: Only what is read before it is written is cleared. The two hook
-            tables and the exempted-fd list are walked up to their counts, so a
-            slot that was never written is never read and only the counts need
-            clearing; allowed_fds is a bitmap with no count and does have to be
-            cleared whole. The structure used to be zeroed entire, which is
-            some eleven kilobytes of regex_t tables on a frame the injection
-            path has just taken out of its stack. */
+  /* Reset only counts and the allowed_fds bitmap to avoid zeroing ~11 KiB of regex_t tables. */
   memset(ctx->allowed_fds, 0, sizeof(ctx->allowed_fds));
   ctx->flags = 0;
   ctx->info_flags = 0;
@@ -1816,16 +1731,7 @@ void hook_functions(void) {
 }
 
 static void hook_unloader(void) {
-  /* Runs the expensive setup (PLT unregister + module load) at most once, but
-     retries until every piece of it has taken: the first property_get calls can
-     land before the runtime is loaded, so plti_add_lib fails and a later call
-     tries again. A module load that failed against a busy daemon used to be
-     final, which read from outside as "Zygisk randomly does not work today";
-     load_modules_only answers false only before it has loaded anything, so a
-     retry starts clean.
-
-     The in-progress flag keeps the retries single-threaded: a module calling
-     property_get while loading would otherwise re-enter this setup. */
+  /* Run one-time PLT/module setup with retry until libart and daemon are ready; guard re-entry. */
   static bool installed = false;
   static bool in_progress = false;
   static bool libart_added = false;
