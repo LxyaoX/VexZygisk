@@ -176,6 +176,7 @@ static void spawn_pipeline_leave(void) {
 
 static bool hooks_removed = false;
 static bool enable_unloader = false;
+static bool has_abandoned_modules = false;
 
 /* INFO: Helper function to add to PLT hook list */
 static bool plt_hook_list_add(const char *lib_path, const char *symbol, void *new_func, void **backup) {
@@ -389,7 +390,9 @@ DCL_HOOK_FUNC(int, pthread_attr_setstacksize, void *target, size_t size) {
     csoloader_deinit();
 
     if (!hooks_removed) {
-      LOGW("A hook could not be removed, so the library stays as it is");
+      LOGW("A hook could not be removed, keeping library hidden");
+
+      if (!module_maps_hidden()) hide_module_maps();
 
       enable_unloader = false;
 
@@ -1324,6 +1327,7 @@ static void rz_run_modules_pre(struct zygisk_context *ctx) {
 
 static void rz_run_modules_post(struct zygisk_context *ctx) {
   FLAG_SET(ctx, POST_SPECIALIZE);
+  has_abandoned_modules = false;
 
   size_t modules_unloaded = 0;
   for (size_t i = 0; i < zygisk_module_length; i++) {
@@ -1338,12 +1342,14 @@ static void rz_run_modules_post(struct zygisk_context *ctx) {
       LOGD("Abandoning module library at %p", &m->lib);
 
       csoloader_abandon(&m->lib);
+      has_abandoned_modules = true;
 
       continue;
     }
 
     if (!csoloader_unload(&m->lib)) {
       LOGE("Failed to unload module library");
+      has_abandoned_modules = true;
 
       continue;
     }
@@ -1509,9 +1515,7 @@ static void rz_app_specialize_post(struct zygisk_context *ctx) {
   if (FLAG_GET(ctx, DO_REVERT_UNMOUNT)) {
     refresh_mount_line();
 
-    /* INFO: Nothing was loaded into this process, so the scan could only come
-              back empty and it is the whole cost of asking. */
-    if (zygisk_module_length > 0) hide_module_maps();
+    if (has_abandoned_modules) hide_module_maps();
   }
 
   /* INFO: Allow the process name string to be released */
