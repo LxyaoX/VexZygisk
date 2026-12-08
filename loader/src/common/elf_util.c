@@ -943,10 +943,7 @@ static bool _load_symtabs(ElfImg *img) {
     }
   }
 
-  /* INFO: The exported symbols of a stripped library live here and nowhere
-            else. They are what symbolLookup serves a prefix request from and
-            what forEachSymbols walks, so a resolver over a system library that
-            has no .symtab would otherwise report nothing at all. */
+  /* Populate exported .dynsym entries so stripped libraries remain searchable. */
   if (has_dynsym) for (size_t pos = 0; pos < img->dynsym_count; pos++) {
     if (current_valid_index >= img->symtabs_count_) break;
 

@@ -45,7 +45,7 @@ static bool monitor_events_running = true;
 
 typedef void (*monitor_event_callback_t)(void);
 
-bool monitor_events_init() {
+static bool monitor_events_init(void) {
   /* INFO: Close-on-exec, like every other descriptor this process opens. The
             events are set up before the daemon and the tracer are forked, and
             without the flag the poll fd would be inherited by both of them. */
@@ -59,7 +59,7 @@ bool monitor_events_init() {
   return true;
 }
 
-bool monitor_events_register_event(monitor_event_callback_t event_cb, int fd, uint32_t events) {
+static bool monitor_events_register_event(monitor_event_callback_t event_cb, int fd, uint32_t events) {
   struct epoll_event ev = {
     .data.ptr = (void *)event_cb,
     .events = events
@@ -74,11 +74,11 @@ bool monitor_events_register_event(monitor_event_callback_t event_cb, int fd, ui
   return true;
 }
 
-void monitor_events_stop() {
+void monitor_events_stop(void) {
   monitor_events_running = false;
 }
 
-void monitor_events_loop() {
+static void monitor_events_loop(void) {
   struct epoll_event events[2];
   while (monitor_events_running) {
     int nfds = epoll_wait(monitor_epoll_fd, events, 2, -1);
@@ -236,7 +236,7 @@ static bool claim_init_tracer() {
   return true;
 }
 
-bool sigchld_listener_init() {
+static bool sigchld_listener_init(void) {
   sigchld_process = NULL;
   sigchld_process_count = 0;
   sigchld_process_capacity = 0;
@@ -742,7 +742,7 @@ static void handle_tracked_stop(pid_t pid, int wstatus) {
   }
 }
 
-void sigchld_listener_callback() {
+static void sigchld_listener_callback(void) {
   while (1) {
     ssize_t s = read(sigchld_signal_fd, &sigchld_fdsi, sizeof(sigchld_fdsi));
     if (s == -1) {
@@ -814,7 +814,7 @@ void sigchld_listener_callback() {
   }
 }
 
-void sigchld_listener_stop() {
+static void sigchld_listener_stop(void) {
   if (sigchld_signal_fd >= 0) close(sigchld_signal_fd);
   sigchld_signal_fd = -1;
 

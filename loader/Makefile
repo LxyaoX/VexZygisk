@@ -1,10 +1,6 @@
 ROOT_DIR := ..
 include ../common.mk
 
-# common.mk carries the rule that builds the Rust archive, and a rule decides the
-# default goal: make takes the first target of the first rule it read, and an
-# include is read before the rest of this file. Without this line `make -C
-# loader` would build libvexcore.a and stop.
 .DEFAULT_GOAL := all
 OBJ_ROOT = $(BUILD_DIR)/obj/$(BUILD_TYPE)/loader
 OBJ_DIR = $(OBJ_ROOT)/$(ARCH)

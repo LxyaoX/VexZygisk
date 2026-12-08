@@ -1,15 +1,9 @@
-# INFO: The tree is developed from Linux and Windows checkouts alike; pin
-#       everything to LF so git stop churning line endings on every touch.
 * text=auto eol=lf
 
 *.sh text eol=lf
 *.py text eol=lf
 *.c text eol=lf
-*.h text eol=lf
-*.cpp text eol=lf
-*.cc text eol=lf
-*.hpp text eol=lf
-*.rs text eol=lf
+*.h text eol=lf linguist-language=C
 *.yml text eol=lf
 *.yaml text eol=lf
 *.json text eol=lf

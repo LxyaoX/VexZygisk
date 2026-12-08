@@ -15,7 +15,7 @@ A Zygisk host runs with root privileges inside every app process, so its code ha
 ## Advantages
 
 - FOSS (Forever)
-- ELF symbol lookups and GOT walking in a small `no_std` Rust core, with no allocation on the device path
+- Zero-allocation ELF symbol lookup and GOT walking in a dedicated pure-C core (`vexcore.c`)
 - KernelSU **and** APatch support, as dedicated builds
 - Denylist handled by reverting the mounts in the hidden process itself, with the cached clean namespace as the fallback
 - The traces a revert cannot reach are hidden as well: the module libraries a hidden process still has mapped, and the mount line bionic keeps in one static buffer
