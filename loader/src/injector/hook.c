@@ -26,6 +26,7 @@
 #include "cpp_strings.h"
 #include "hiding.h"
 #include "unmount.h"
+#include "zygisk_paths.h"
 #include "zygote_targets.h"
 #include "hook_internal.h"
 
@@ -484,6 +485,15 @@ static bool resolve_app_uid(struct zygisk_context *ctx, uid_t *out_uid) {
   return true;
 }
 
+/* INFO: A/B switch for the clean-namespace experiment. The marker lives
+         beside the other daemon-owned files, so removing it and rebooting
+         is the whole rollback. Without it this is one failed stat(). */
+static bool force_clean_namespace_enabled(void) {
+  struct stat st;
+
+  return stat(ZYGISK_TMP_PATH "/force-clean-ns", &st) == 0;
+}
+
 /* Capture the clean reference mount namespace from the first spawned process. */
 static void capture_clean_namespace(struct zygisk_context *ctx) {
   if ((ctx->info_flags & PROCESS_IS_FIRST_STARTED) != PROCESS_IS_FIRST_STARTED) return;
@@ -523,6 +533,15 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
   ctx->info_flags = rezygiskd_get_process_flags(uid, ctx->process);
 
   capture_clean_namespace(ctx);
+
+  if (force_clean_namespace_enabled()) {
+    const char *process = ctx->process != NULL ? ctx->process : "app";
+
+    LOGD("Clean-namespace experiment: switching %s to the cached clean mount namespace", process);
+
+    if (!update_mnt_ns(Clean, false))
+      LOGE("Clean-namespace experiment: failed to switch %s", process);
+  }
 
   if ((ctx->info_flags & PROCESS_IS_MANAGER) == PROCESS_IS_MANAGER) {
     LOGD("Manager process detected. Notifying that Zygisk has been enabled.");
