@@ -45,6 +45,7 @@ static bool mount_list_reserve(struct mount_list *list, size_t wanted) {
 
   size_t cap = list->cap ? list->cap * 2 : 16;
   if (cap < wanted) cap = wanted;
+  if (cap > SIZE_MAX / sizeof(struct mount_entry)) return false;
 
   struct mount_entry *items = realloc(list->items, cap * sizeof(struct mount_entry));
   if (items == NULL) {
@@ -262,6 +263,9 @@ bool revert_root_traces_here(void) {
       continue;
     }
 
+    /* Already gone (e.g. detached along with an ancestor or duplicate entry). */
+    if (errno == ENOENT || errno == EINVAL) continue;
+
     LOGW("Failed reverting %s: %s", target, strerror(errno));
 
     complete = false;
@@ -277,7 +281,7 @@ bool revert_root_traces_here(void) {
 
 /* Overwrite bionic's static getmntent() line buffer with the post-unmount mount table. */
 bool refresh_mount_line(void) {
-  FILE *mounts = setmntent("/proc/self/mounts", "r");
+  FILE *mounts = setmntent("/proc/self/mounts", "re");
   if (mounts == NULL) {
     PLOGE("open /proc/self/mounts");
 

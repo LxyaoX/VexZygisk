@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -505,7 +506,10 @@ static void isolate_denylisted(struct zygisk_context *ctx, bool is_app_zygote) {
     return;
   }
 
-  if (!revert_mode_enabled() || unshare(CLONE_NEWNS) == -1 || !revert_root_traces_here()) {
+  if (!revert_mode_enabled() ||
+      unshare(CLONE_NEWNS) == -1 ||
+      mount(NULL, "/", NULL, MS_SLAVE | MS_REC, NULL) == -1 ||
+      !revert_root_traces_here()) {
     update_mnt_ns(Clean, false);
   }
 }
@@ -541,9 +545,9 @@ static void rz_app_specialize_pre(struct zygisk_context *ctx) {
      setns overwriting what it set up. */
   rz_run_modules_pre(ctx);
 
-  /* A module may ask for the clean namespace even though the process is not on
-     the denylist, so the flag is read after the modules have run. */
-  if (!in_denylist && FLAG_GET(ctx, DO_REVERT_UNMOUNT)) update_mnt_ns(Clean, false);
+  /* A module may ask for denylist unmount even though the process is not on
+     the denylist, so apply the same isolation path after preSpecialize. */
+  if (!in_denylist && FLAG_GET(ctx, DO_REVERT_UNMOUNT)) isolate_denylisted(ctx, is_app_zygote);
 }
 
 static void rz_app_specialize_post(struct zygisk_context *ctx) {

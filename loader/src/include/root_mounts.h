@@ -1,13 +1,12 @@
 #ifndef ROOT_MOUNTS_H
 #define ROOT_MOUNTS_H
 
-/* What counts as a root trace in a mount table. The loader (injector/unmount.c)
-   and the daemon (utils.c) both walk /proc/<pid>/mountinfo and must drop the
-   same set, so the rule lives here once: a mount one walker drops and the other
-   keeps is a half-hidden process. */
+/* Shared mountinfo parser and root-trace matching rules for loader/unmount.c
+   and zygiskd/utils.c so both walkers revert the exact same mount set. */
 
 #include <stdbool.h>
-#include <stdio.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #define MOUNT_SOURCE_LOOP "/dev/block/loop"
@@ -17,18 +16,6 @@
 #define MOUNT_FIELD_MAX 4096
 #define MOUNT_TYPE_MAX 128
 
-/* The scanf widths below are these limits minus one; the check keeps the pair
-   honest. C11 has _Static_assert, the daemon's c99 does not. */
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(MOUNT_FIELD_MAX == 4096, "the scanf width %4095s must follow MOUNT_FIELD_MAX");
-_Static_assert(MOUNT_TYPE_MAX == 128, "the scanf width %127s must follow MOUNT_TYPE_MAX");
-#else
-typedef char mount_field_max_matches_scanf_width[(MOUNT_FIELD_MAX == 4096) ? 1 : -1];
-typedef char mount_type_max_matches_scanf_width[(MOUNT_TYPE_MAX == 128) ? 1 : -1];
-#endif
-
-/* One parsed mountinfo line. The id is carried for both walkers so they can
-   share the struct; only the loader orders by it. */
 struct mount_entry {
   unsigned int id;
   char *root;
@@ -36,11 +23,48 @@ struct mount_entry {
   char *source;
 };
 
-/* Splits one line in place:
-     36 35 98:0 /root /target rw,... - type source rw,...
-   Cut at " - ", the only delimiter that cannot appear inside a field, so a long
-   path is not dropped as oversized. False for a line that is not a mount: no
-   separator, or no source after it (pseudo-filesystems). */
+/* Decode kernel octal escapes (\040, \011, \012, \134) in mountinfo paths in place. */
+static inline void mount_unescape_octal(char *s) {
+  char *dst = s;
+  for (const char *src = s; *src != '\0'; src++) {
+    if (src[0] == '\\' &&
+        src[1] >= '0' && src[1] <= '3' &&
+        src[2] >= '0' && src[2] <= '7' &&
+        src[3] >= '0' && src[3] <= '7') {
+      unsigned int val = (unsigned int)(src[1] - '0') * 64u +
+                         (unsigned int)(src[2] - '0') * 8u +
+                         (unsigned int)(src[3] - '0');
+      *dst++ = (char)val;
+      src += 3;
+    } else {
+      *dst++ = *src;
+    }
+  }
+  *dst = '\0';
+}
+
+static inline bool mount_next_token(const char **cursor, char *out, size_t out_cap) {
+  const char *p = *cursor;
+  while (*p == ' ' || *p == '\t') p++;
+  if (*p == '\0') return false;
+
+  const char *start = p;
+  while (*p != '\0' && *p != ' ' && *p != '\t') p++;
+  size_t len = (size_t)(p - start);
+  if (len == 0) return false;
+
+  if (out != NULL && out_cap > 0) {
+    if (len >= out_cap) len = out_cap - 1u;
+    memcpy(out, start, len);
+    out[len] = '\0';
+  }
+
+  *cursor = p;
+  return true;
+}
+
+/* Split one mountinfo line in place without sscanf:
+     id parent_id major:minor root target opts ... - fstype source super_opts */
 static inline bool mount_entry_split(char *line, unsigned int *id,
                                      char *root, char *target,
                                      char *type, char *source) {
@@ -49,14 +73,35 @@ static inline bool mount_entry_split(char *line, unsigned int *id,
 
   *separator = '\0';
 
-  if (sscanf(line, "%u %*u %*u:%*u %4095s %4095s", id, root, target) != 3) return false;
-  if (sscanf(separator + 3, "%127s %4095s", type, source) != 2) return false;
+  const char *p = line;
+  while (*p == ' ' || *p == '\t') p++;
+  if (*p < '0' || *p > '9') return false;
 
+  unsigned int parsed_id = 0;
+  for (; *p >= '0' && *p <= '9'; p++) {
+    parsed_id = parsed_id * 10u + (unsigned int)(*p - '0');
+  }
+  if (*p != ' ' && *p != '\t') return false;
+
+  /* Skip parent_id and major:minor, then read root and target. */
+  if (!mount_next_token(&p, NULL, 0)) return false;
+  if (!mount_next_token(&p, NULL, 0)) return false;
+  if (!mount_next_token(&p, root, MOUNT_FIELD_MAX)) return false;
+  if (!mount_next_token(&p, target, MOUNT_FIELD_MAX)) return false;
+
+  const char *q = separator + 3;
+  if (!mount_next_token(&q, type, MOUNT_TYPE_MAX)) return false;
+  if (!mount_next_token(&q, source, MOUNT_FIELD_MAX)) return false;
+
+  mount_unescape_octal(root);
+  mount_unescape_octal(target);
+  mount_unescape_octal(source);
+
+  *id = parsed_id;
   return true;
 }
 
-/* `path` equals `prefix` or sits directly under it. A bare prefix test would
-   also match a sibling such as /data/adb/modules_extra. */
+/* True when `path` equals `prefix` or sits directly underneath it. */
 static inline bool mount_path_at_or_under(const char *path, const char *prefix) {
   size_t len = strlen(prefix);
 
@@ -67,9 +112,6 @@ static inline bool mount_path_at_or_under(const char *path, const char *prefix) 
   return next == '\0' || next == '/';
 }
 
-/* KernelSU keeps the modules on a loop device and that name is the source of
-   every mount under the module directory. APatch mounts them as a plain
-   overlay, so only the KernelSU flavour looks for it. */
 static inline bool mount_is_module_loop_source(const char *target, const char *source) {
 #ifdef ROOT_IMPL_APATCH
   (void) target;
@@ -82,9 +124,6 @@ static inline bool mount_is_module_loop_source(const char *target, const char *s
 #endif
 }
 
-/* The loop source both walkers look up before deciding: without it the clean
-   namespace would miss every mount whose source is the loop device. NULL on
-   APatch, where there is no such mount. Logging is the caller's. */
 static inline const char *mount_find_loop_source(const struct mount_entry *entries, size_t count) {
   for (size_t i = 0; i < count; i++) {
     if (!mount_is_module_loop_source(entries[i].target, entries[i].source)) continue;
@@ -95,8 +134,6 @@ static inline const char *mount_find_loop_source(const struct mount_entry *entri
   return NULL;
 }
 
-/* The overlay source each root solution reports; the flavour is fixed at build
-   time, so only the matching names are compiled in. */
 #ifdef ROOT_IMPL_APATCH
   static const char *const kRootSources[] = { "APatch", "kpatch" };
   #define ROOT_SOURCE_COUNT 2
@@ -105,9 +142,6 @@ static inline const char *mount_find_loop_source(const struct mount_entry *entri
   #define ROOT_SOURCE_COUNT 1
 #endif
 
-/* The whole decision in one place: whether this mount is one the process loses.
-   `loop_source` is the module store's loop device, NULL when there is none
-   (APatch) - hence the NULL check rather than a strcmp against it. */
 static inline bool mount_carries_root_trace(const char *root, const char *target,
                                             const char *source, const char *loop_source) {
   if (mount_path_at_or_under(root, ROOT_MODULES_ROOT)) return true;

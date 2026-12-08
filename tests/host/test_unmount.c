@@ -342,12 +342,33 @@ static void check_path_boundaries(void) {
         "an unrelated path must not match");
 }
 
+static void check_octal_unescaping(void) {
+  printf("-- octal-escaped mountinfo paths\n");
+
+  char line[] =
+      "42 1 8:1 /adb/modules/My\\040Mod /data/adb/modules/My\\040Mod\\134dir rw,relatime - ext4 /dev/block/loop0 rw";
+  struct mount_entry entry = { 0 };
+  CHECK(mount_info_parse(line, &entry), "failed parsing octal-escaped mountinfo line");
+  if (entry.target != NULL && entry.root != NULL) {
+    CHECK(strcmp(entry.root, "/adb/modules/My Mod") == 0,
+          "unexpected unescaped root: %s", entry.root);
+    CHECK(strcmp(entry.target, "/data/adb/modules/My Mod\\dir") == 0,
+          "unexpected unescaped target: %s", entry.target);
+    CHECK(carries_root_trace(&entry, "/dev/block/loop0"),
+          "octal-escaped module mount must still be detected as a root trace");
+  }
+  free(entry.root);
+  free(entry.target);
+  free(entry.source);
+}
+
 int main(void) {
   check_parse_and_select();
   check_system_covering_overlay();
   check_abort_refusals();
   check_id_ordering();
   check_path_boundaries();
+  check_octal_unescaping();
   check_revert_stays_detached();
 
   if (g_failures == 0) {

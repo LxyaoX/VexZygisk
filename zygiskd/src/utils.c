@@ -424,48 +424,53 @@ static bool detach_root_mounts(void) {
 
   LOGI("[%s] Unmounting root", source_name);
 
-  char **targets_to_unmount = NULL;
+  const struct mount_entry **targets = NULL;
   size_t num_targets = 0;
   size_t targets_cap = 0;
 
   const char *loop_source = find_module_loop_source(&mounts);
 
   for (size_t i = 0; i < mounts.length; i++) {
-    struct mount_entry mount = mounts.mounts[i];
+    const struct mount_entry *m = &mounts.mounts[i];
 
-    if (!mount_carries_root_trace(mount.root, mount.target, mount.source, loop_source)) continue;
+    if (!mount_carries_root_trace(m->root, m->target, m->source, loop_source)) continue;
 
     if (num_targets == targets_cap) {
       size_t new_cap = targets_cap == 0 ? 16 : targets_cap * 2;
-      char **tmp_targets = realloc(targets_to_unmount, new_cap * sizeof(char *));
-      if (tmp_targets == NULL) {
-        LOGE("[%s] Failed to allocate memory for targets_to_unmount", source_name);
+      const struct mount_entry **tmp = realloc(targets, new_cap * sizeof(*targets));
+      if (tmp == NULL) {
+        LOGE("[%s] Failed to allocate memory for detach targets", source_name);
 
-        free(targets_to_unmount);
+        free(targets);
         free_mounts(&mounts);
 
         return false;
       }
-      targets_to_unmount = tmp_targets;
+      targets = tmp;
       targets_cap = new_cap;
     }
 
-    targets_to_unmount[num_targets++] = mount.target;
+    targets[num_targets++] = m;
   }
 
-  for (size_t i = num_targets; i > 0; i--) {
-    const char *target = targets_to_unmount[i - 1];
+  /* Insertion-sort by descending mount id so nested child mounts detach first. */
+  for (size_t i = 1; i < num_targets; i++) {
+    const struct mount_entry *cur = targets[i];
+    size_t j = i;
+    while (j > 0 && targets[j - 1]->id < cur->id) {
+      targets[j] = targets[j - 1];
+      j--;
+    }
+    targets[j] = cur;
+  }
 
-    /* INFO: MNT_DETACH, for the same reason the loader reverts through it:
-               detaching hides the mount from this namespace without tearing
-               the filesystem instance down, so an overlay that a root solution
-               named after itself can cover system paths and still leave the
-               framework and provider resources that WebView resolves through
-               them intact. A plain umount2(target, 0) does tear it down and
-               leaves those lookups pointing at a path the process's own
-               mountinfo still reports as overlaid. */
+  for (size_t i = 0; i < num_targets; i++) {
+    const char *target = targets[i]->target;
+
     if (umount2(target, MNT_DETACH) == -1) {
-      LOGE("[%s] Failed to detach %s: %s", source_name, target, strerror(errno));
+      if (errno != ENOENT && errno != EINVAL) {
+        LOGE("[%s] Failed to detach %s: %s", source_name, target, strerror(errno));
+      }
 
       continue;
     }
@@ -473,7 +478,7 @@ static bool detach_root_mounts(void) {
     LOGI("[%s] Detached %s", source_name, target);
   }
 
-  free(targets_to_unmount);
+  free(targets);
 
   free_mounts(&mounts);
 
@@ -506,8 +511,9 @@ static void mns_helper_run(int pid, int socket_child) {
             The copy is not optional: without it the umount below would run
             against the target's own namespace and strip the mounts out from
             under the process this is meant to protect. */
-  if (unshare(CLONE_NEWNS) == -1) {
-    LOGE("Failed to unshare the mount namespace: %s", strerror(errno));
+  if (unshare(CLONE_NEWNS) == -1 ||
+      mount(NULL, "/", NULL, MS_SLAVE | MS_REC, NULL) == -1) {
+    LOGE("Failed to isolate the mount namespace: %s", strerror(errno));
 
     if (write_uint8_t(socket_child, 0) == -1)
       LOGE("Failed to write to socket_child: %s", strerror(errno));
