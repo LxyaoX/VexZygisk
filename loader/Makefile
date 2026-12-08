@@ -42,8 +42,9 @@ INJECTOR_SRCS = src/injector/cpp_strings.c src/injector/entry.c \
 				src/injector/jni_hook.c src/injector/module_api.c \
 				src/injector/ptrace_clear.c \
 				src/injector/unmount.c
-PTRACER_SRCS = src/ptracer/main.c src/ptracer/monitor.c src/ptracer/monitor_status.c \
-			   src/ptracer/ptracer.c src/ptracer/utils.c src/ptracer/remote_csoloader.c
+PTRACER_SRCS = src/ptracer/main.c src/ptracer/monitor.c src/ptracer/monitor_ctrl.c \
+			   src/ptracer/monitor_status.c src/ptracer/ptracer.c src/ptracer/utils.c \
+			   src/ptracer/remote_csoloader.c
 
 COMMON_OBJS = $(patsubst src/common/%.c,$(OBJ_DIR)/common/%.o,$(COMMON_SRCS))
 INJECTOR_OBJS = $(patsubst src/injector/%.c,$(OBJ_DIR)/injector/%.o,$(INJECTOR_SRCS))
