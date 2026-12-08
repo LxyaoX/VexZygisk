@@ -96,31 +96,19 @@ ZYGISKD_INPUTS = common.mk zygiskd/Makefile \
         $(shell find zygiskd/src -type f | sort) \
         $(shell find loader/src/include -type f 2>/dev/null | sort)
 
-# INFO: The build tools are Rust now, built once into the crate's target
-#       directory and then called by path.
 TOOLS_DIR = $(CURDIR)/tools
-TOOLS_BIN = $(TOOLS_DIR)/target/release
-
-SIGN = $(TOOLS_BIN)/sign
-
-TOOLS_INPUTS = $(TOOLS_DIR)/Cargo.toml $(TOOLS_DIR)/Cargo.lock \
-        $(shell find $(TOOLS_DIR)/src -type f | sort)
+SIGN = python3 $(TOOLS_DIR)/sign.py
+TOOLS_INPUTS = $(TOOLS_DIR)/sign.py
 
 MODULE_INPUTS = $(TOOLS_INPUTS) \
         $(shell find module/src -type f | sort) \
         $(wildcard module/private_key module/public_key)
 
 .PHONY: debug release all apatch apatch-debug build clean install installAndReboot \
-        tools tools-test analyzer
-
-# INFO: The Rust tools the packaging step calls. `cargo build --release` is what
-#       puts them at $(TOOLS_BIN); a developer who already built them pays only
-#       for the up-to-date check.
-tools:
-	@$(MAKE) -C $(TOOLS_DIR) build-host
+        tools-test analyzer
 
 tools-test:
-	@$(MAKE) -C $(TOOLS_DIR) test-host
+	@$(SIGN) --self-test
 
 debug:
 	$(MAKE) BUILD_TYPE=debug BUILD_DIR=$(BUILD_DIR) build

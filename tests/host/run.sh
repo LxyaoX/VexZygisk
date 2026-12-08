@@ -15,20 +15,9 @@ set -eu
 
 cd "$(dirname "$0")/../.."
 
-# INFO: The tools the checks below call. Built here rather than expected to
-#       already be there, so a fresh checkout runs this suite with nothing but a
-#       Rust toolchain and a C compiler; the build is a no-op once they are up
-#       to date.
-cargo build --release --locked --manifest-path tools/Cargo.toml
-
-# INFO: The loader and the daemon implement their own halves of the wire
-#       protocol, and both still compile when one side drifts. This fails
-#       first and cheapest, before anything is built.
-./tools/target/release/check-protocol
-
-# INFO: jni_hooks.h is generated and then committed, so a generator edit that
-#       was never regenerated would go unnoticed until a device misbehaves.
-./tools/target/release/check-generated
+python3 tools/sign.py --self-test
+python3 tools/check_protocol.py
+python3 tools/gen_jni_hooks.py --check
 
 # INFO: The module scripts only ever run on a device, so a syntax error in one
 #       of them would ride into the archive and surface as a module that fails
@@ -92,7 +81,7 @@ cc -std=c18 -D_GNU_SOURCE -Wall -Wextra -Werror \
    /tmp/vexcore.o \
    -o /tmp/test_elf_util
 
-./tools/target/release/make-debugdata /tmp/debugdata
+python3 tools/make_debugdata.py /tmp/debugdata
 /tmp/test_elf_util /tmp/debugdata /tmp/test_elf_util
 
 cc -std=c18 -D_GNU_SOURCE -Wall -Wextra -Werror \
