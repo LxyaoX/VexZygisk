@@ -129,20 +129,7 @@ void *find_module_return_addr(struct maps_info *map, const char *suffix) {
   return NULL;
 }
 
-/* INFO: Locating a module is needed for two different things - its load base,
-           and the file the local process mapped it from. Both live on the same
-           maps entry, so the search sits here once and the two helpers below
-           are thin wrappers over it.
-
-           `file` may be a bare soname ("libdl.so") or the full path a maps
-           entry carries ("/apex/com.android.runtime/lib64/bionic/libdl.so"),
-           so a caller may hand over whichever spelling it holds.
-
-           A maps path is normally the full location a library was loaded from,
-           which is why the basename is compared and not the whole string. The
-           comparison is exact on the basename rather than a prefix match: on
-           Android "libdl.so" also appears as "libdl.so.1", and matching that
-           would hand back the wrong image. */
+/* Match a maps entry by exact basename so bare sonames and full paths both resolve cleanly. */
 static const struct map_entry *find_module_entry(const struct maps_info *map, const char *file) {
   const char *file_base = position_after(file, '/');
   const struct map_entry *basename_match = NULL;
@@ -161,26 +148,8 @@ static const struct map_entry *find_module_entry(const struct maps_info *map, co
   return basename_match;
 }
 
-/* INFO: The symbol is looked up in the image the local process has `module`
-           mapped from, and the path for that comes from the maps entry itself
-           rather than from the name the caller used.
-
-           That detail is the fix. A caller names a module by bare soname
-           ("libdl.so"), and opening that string is a path lookup: open() knows
-           nothing about the linker's namespaces, so it failed on every call,
-           the image came back NULL and every symbol lookup returned NULL.
-           dlopen_inject() could not resolve even dlopen itself, so the
-           injection never started - and a release build compiles every log
-           away, which is why it did so in silence.
-
-           The local maps entry carries an absolute path, and that path is what
-           gets opened. The offset found this way is the symbol's virtual
-           address inside the image, which is what makes the remote address
-           below valid: both processes run the same file, so the same offset
-           lands on the same code.
-
-           dlopen() by soname is the fallback, for a module that was mapped from
-           something without a path on disk. */
+/* Resolve symbol offset from the local mapped file path (falling back to dlopen by soname)
+   and translate it to the remote process base address. */
 void *find_func_addr(struct maps_info *local_info, struct maps_info *remote_info, const char *module, const char *func) {
   const struct map_entry *remote_entry = find_module_entry(remote_info, module);
   if (remote_entry == NULL) {
@@ -245,17 +214,7 @@ static void align_stack(struct user_regs_struct *regs, long preserve) {
 uintptr_t remote_call(int pid, struct user_regs_struct *regs, uintptr_t func_addr, uintptr_t return_addr, long *args, size_t args_size) {
   align_stack(regs, 0);
 
-  /* INFO: BTYPE so jumping into the callee is accepted by the CPU. The
-             tracer intercepted the target on an indirect branch - the linker's
-             jump to __libc_init through the poisoned GOT slot - which left
-             BTYPE at 0b11 (indirect jump). Every bionic library on a BTI
-             enabled device starts with a BTI landing pad that only accepts
-             0b01 (direct call) or 0b10 (indirect call); arriving with 0b11
-             makes the CPU treat the branch as a JOP attempt and raise SIGILL
-             instead of running the function.
-
-             Every remote call in this file clears it, whatever the branch is
-             about to reach: an ordinary function here, a vDSO entry elsewhere. */
+  /* Clear PSTATE.BTYPE so BTI-enabled callees do not raise SIGILL after indirect-branch stops. */
   regs->pstate &= ~AARCH64_PSTATE_BTYPE_MASK;
 
   LOGV("calling remote function %" PRIxPTR " args %zu", func_addr, args_size);
@@ -490,13 +449,7 @@ int fork_dont_care() {
               tracer's stdio buffers, and flushing them here would duplicate
               the output the parent is about to produce. */
     if (pid < 0) {
-      /* INFO: A second failure here used to fall through and hand -1 back to
-                the caller. The caller only ever looks for 0, so that process
-                did not exec the tracer and did not exit either: it carried on
-                into the event loop as a second monitor, and every pass through
-                it forked again. Nothing above it is left to report the failure
-                to - the process that forked this one has already reaped it -
-                so it ends here. */
+      /* Exit immediately on second fork failure so the intermediate child never runs the caller. */
       PLOGE("fork 2");
 
       _exit(1);
@@ -505,33 +458,13 @@ int fork_dont_care() {
     }
   } else {
     int status;
-    waitpid(pid, &status, __WALL);
+    while (waitpid(pid, &status, __WALL) == -1 && errno == EINTR) {}
   }
 
   return pid;
 }
 
-/* INFO: The relocation type and the two halves of `r_info` are read on the
-         Rust side now, along with the walk that needs them - see
-         find_jump_slot_got_offset below and rust/vexcore/src/got.rs. The
-         architecture is still this build's single one, so the constants moved
-         with the code that uses them rather than staying here as something
-         nothing reads.
-*/
-/* INFO: The PLT/GOT lookup, forwarded to the Rust half (see vexcore.h).
-
-         What it does - open the file, walk the program headers to the dynamic
-         table, then the dynamic table to the relocation and symbol tables, and
-         compare names until the one asked for turns up - has not changed; the
-         version that did it here allocated the program headers and the dynamic
-         section before reading them, and checked every read and every offset by
-         hand. The Rust one reads each entry into a local instead, and a read
-         that comes up short ends the walk rather than leaving a half-filled
-         structure to be interpreted.
-
-         The failure is logged here rather than on the other side: this is the
-         only place that knows which symbol in which file was being looked for,
-         and the caller's own message would have said no more than "not found". */
+/* Forward PLT/GOT lookup to rust/vexcore/src/got.rs. */
 static bool find_jump_slot_got_offset(const char *elf_path, const char *symbol, uintptr_t *out_bias, uintptr_t *out_got_off) {
   uint64_t bias = 0;
   uint64_t got_off = 0;
