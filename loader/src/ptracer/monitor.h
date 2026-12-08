@@ -43,7 +43,7 @@ struct monitor_status_view {
   bool daemon_running;
 };
 
-void init_monitor();
+void init_monitor(void);
 
 /* `exit_kill` says whether a tracer death may take the target with it
    (PTRACE_O_EXITKILL): yes for a zygote the monitor restarts anyway. */

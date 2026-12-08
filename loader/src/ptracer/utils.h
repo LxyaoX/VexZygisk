@@ -49,7 +49,7 @@ uintptr_t find_syscall_gadget(int pid, struct maps_info *remote_map);
 long remote_syscall(int pid, struct user_regs_struct *regs, uintptr_t syscall_gadget,
                     long sysnr, long *args, size_t args_size);
 
-int fork_dont_care();
+int fork_dont_care(void);
 
 bool wait_linker_ready(int pid, uintptr_t *out_libc_init_resolved, uintptr_t *out_libc_init_got_slot);
 

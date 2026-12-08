@@ -142,11 +142,11 @@ struct rezygisk_api {
     void (*exempt_fd)(int);                               /* INFO: v4 */
   };
 
-  bool (*plt_hook_commit)();
+  bool (*plt_hook_commit)(void);
   int (*connect_companion)(void *);
   void (*set_option)(void *, enum rezygisk_options opt);
   int (*get_module_dir)(void *);
-  uint32_t (*get_flags)();
+  uint32_t (*get_flags)(void);
 };
 
 struct rezygisk_module {

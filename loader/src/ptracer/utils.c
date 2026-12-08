@@ -437,7 +437,7 @@ restore:
   return ret;
 }
 
-int fork_dont_care() {
+int fork_dont_care(void) {
   pid_t pid = fork();
 
   if (pid < 0) {

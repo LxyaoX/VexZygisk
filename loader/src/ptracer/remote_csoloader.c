@@ -404,7 +404,7 @@ static bool elf_load_dyn_info(int fd, const ElfW(Ehdr) *eh, const ElfW(Phdr) *ph
         } else {
           for (uint32_t b = 0; b < clamped_buckets; b++) {
             uint32_t bucket_val;
-            if (!read_exact_offset(fd, &bucket_val, sizeof(bucket_val), buckets_off + (off_t)(b * 4)))
+            if (!read_exact_offset(fd, &bucket_val, sizeof(bucket_val), buckets_off + (off_t)b * 4))
               break;
             if (bucket_val > max_bucket) max_bucket = bucket_val;
           }
@@ -412,12 +412,12 @@ static bool elf_load_dyn_info(int fd, const ElfW(Ehdr) *eh, const ElfW(Phdr) *ph
 
         if (max_bucket >= symoffset) {
           /* INFO: Walk chain from max_bucket to find last symbol */
-          off_t chains_off = buckets_off + (off_t)(nbuckets * 4);
+          off_t chains_off = buckets_off + (off_t)nbuckets * 4;
           uint32_t chain_idx = max_bucket - symoffset;
           uint32_t chain_val = 1;  /* INFO: stop value for a failed read */
 
           while (chain_idx < ELF_DYN_WALK_LIMIT &&
-                 read_exact_offset(fd, &chain_val, sizeof(chain_val), chains_off + (off_t)(chain_idx * 4))) {
+                 read_exact_offset(fd, &chain_val, sizeof(chain_val), chains_off + (off_t)chain_idx * 4)) {
             if (chain_val & 1) {
               out->nsyms = max_bucket + 1;
 
@@ -436,7 +436,7 @@ static bool elf_load_dyn_info(int fd, const ElfW(Ehdr) *eh, const ElfW(Phdr) *ph
     }
   }
 
-  if (out->nsyms > 0 && out->nsyms <= 65536u && out->syment >= sizeof(ElfW(Sym))) {
+  if (out->nsyms > 0 && out->nsyms <= 65536u && out->syment >= sizeof(ElfW(Sym)) && out->syment <= SIZE_MAX / out->nsyms) {
     size_t symtab_bytes = out->nsyms * out->syment;
     uint8_t *buf = (uint8_t *)malloc(symtab_bytes);
     if (buf) {

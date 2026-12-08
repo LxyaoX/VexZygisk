@@ -52,7 +52,7 @@ static int controller_addr(struct sockaddr_un *addr) {
   return (int)(sizeof(sa_family_t) + (size_t)path_len);
 }
 
-bool rezygiskd_listener_init() {
+bool rezygiskd_listener_init(void) {
   monitor_sock_fd = socket(PF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
   if (monitor_sock_fd == -1) {
     PLOGE("socket create");
@@ -410,7 +410,7 @@ static void dispatch_daemon_command(uint8_t cmd, struct monitor_dgram *dgram) {
   }
 }
 
-void rezygiskd_listener_callback() {
+void rezygiskd_listener_callback(void) {
   while (1) {
     struct monitor_dgram dgram;
     ssize_t got = monitor_recv_dgram(&dgram);
@@ -448,7 +448,7 @@ void rezygiskd_listener_callback() {
   }
 }
 
-void rezygiskd_listener_stop() {
+void rezygiskd_listener_stop(void) {
   if (monitor_sock_fd >= 0) {
     close(monitor_sock_fd);
     monitor_sock_fd = -1;
@@ -466,7 +466,7 @@ void rezygiskd_listener_stop() {
 static struct timespec daemon_forked_at = {};
 
 /* Treat a daemon as unreachable only on ENOENT/ENOTDIR (e.g. socket cleared by soft reboot). */
-static bool daemon_socket_present() {
+static bool daemon_socket_present(void) {
   if (access(ZYGISK_CP_SOCKET, F_OK) == 0) return true;
 
   return errno != ENOENT;

@@ -23,7 +23,7 @@ endif
 TYPE_CFLAGS += -ffunction-sections -fdata-sections
 TYPE_LDFLAGS += -Wl,--gc-sections
 
-ZYGISKD_CFLAGS = -D_GNU_SOURCE -std=c99 -Wpedantic -Wall -Wextra -Werror  \
+ZYGISKD_CFLAGS = -D_GNU_SOURCE -std=c99 -Wpedantic -Wall -Wextra -Werror -Wstrict-prototypes -Wold-style-definition \
 			 	 -Wformat -Wuninitialized -Wshadow -Wno-zero-length-array \
 			 	 -Wno-unknown-warning-option -Wconversion                 \
 			 	 $(ROOT_IMPL_DEF)                                         \

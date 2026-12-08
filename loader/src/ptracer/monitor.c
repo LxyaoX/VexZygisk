@@ -121,7 +121,7 @@ static void monitor_events_loop(void) {
 /* Marker written by post-fs-data.sh during soft reboot so restarts do not trip the crash-loop guard. */
 #define SOFT_REBOOT_MARKER ZYGISK_TMP_PATH "/soft-reboot"
 
-static bool should_stop_inject() {
+static bool should_stop_inject(void) {
   struct timespec now = {};
   clock_gettime(CLOCK_MONOTONIC, &now);
 
@@ -165,7 +165,7 @@ static size_t sigchld_process_free = 0;
 /* INFO: Who holds init right now, or 0 when nobody does. Read out of
          /proc/1/status instead of inferred, because it answers the only
          question a failed seizure leaves open. */
-static pid_t init_tracer_pid() {
+static pid_t init_tracer_pid(void) {
   FILE *status = fopen("/proc/1/status", "re");
   if (status == NULL) return 0;
 
@@ -187,7 +187,7 @@ static pid_t init_tracer_pid() {
          milliseconds - and it is worth saying nothing about. A seizure held by
          anything else is the conflict the status line below exists to report.
          The two are only told apart by looking at who is holding it. */
-static bool init_traced_by_monitor() {
+static bool init_traced_by_monitor(void) {
   pid_t tracer = init_tracer_pid();
   if (tracer <= 0) return false;
 
@@ -208,7 +208,7 @@ static bool init_traced_by_monitor() {
   return matched;
 }
 
-static bool claim_init_tracer() {
+static bool claim_init_tracer(void) {
   if (ptrace(PTRACE_SEIZE, 1, 0, PTRACE_O_TRACEFORK) == -1) {
     /* INFO: In cases where, for example, 2 VexZygisks were executed, the second
                process won't be able to seize init due to limitations of ptrace.
@@ -825,7 +825,7 @@ static void sigchld_listener_stop(void) {
   sigchld_process_free = 0;
 }
 
-void init_monitor() {
+void init_monitor(void) {
   LOGI("VexZygisk %s", ZKSU_VERSION);
 
   if (!monitor_status_prepare()) exit(1);

@@ -115,7 +115,24 @@ static bool get_current_attr(char *restrict output, size_t size) {
   return true;
 }
 
+static bool fill_unix_addr(struct sockaddr_un *restrict addr, const char *restrict path) {
+  memset(addr, 0, sizeof(*addr));
+  addr->sun_family = AF_UNIX;
+
+  int n = snprintf(addr->sun_path, sizeof(addr->sun_path), "%s", path);
+  if (n < 0 || (size_t)n >= sizeof(addr->sun_path)) {
+    LOGE("Unix socket path too long: %s", path);
+
+    return false;
+  }
+
+  return true;
+}
+
 void unix_datagram_sendto(const char *restrict path, const void *restrict buf, size_t len) {
+  struct sockaddr_un addr;
+  if (!fill_unix_addr(&addr, path)) return;
+
   char current_attr[PATH_MAX];
   if (!get_current_attr(current_attr, sizeof(current_attr))) {
     LOGE("Failed to get current attribute");
@@ -124,11 +141,6 @@ void unix_datagram_sendto(const char *restrict path, const void *restrict buf, s
   }
 
   set_socket_create_context(current_attr);
-
-  struct sockaddr_un addr = {
-    .sun_family = AF_UNIX
-  };
-  strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
 
   int socket_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (socket_fd == -1) {
@@ -186,10 +198,12 @@ int unix_listener_from_path(const char *restrict path) {
     return -1;
   }
 
-  struct sockaddr_un addr = {
-    .sun_family = AF_UNIX
-  };
-  strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+  struct sockaddr_un addr;
+  if (!fill_unix_addr(&addr, path)) {
+    close(socket_fd);
+
+    return -1;
+  }
 
   if (bind(socket_fd, (struct sockaddr *)&addr, sizeof(struct sockaddr_un)) == -1) {
     LOGE("bind: %s", strerror(errno));
@@ -266,23 +280,13 @@ bool check_unix_socket(int fd, bool block) {
 }
 
 void stringify_root_impl_name(struct root_impl impl, char *restrict output) {
+  const char *name = "Unknown";
 #ifdef ROOT_IMPL_APATCH
-  switch (impl.impl) {
-    case RootAPatch: {
-      strcpy(output, "APatch");
-
-      break;
-    }
-  }
+  if (impl.impl == RootAPatch) name = "APatch";
 #else
-  switch (impl.impl) {
-    case RootKernelSU: {
-      strcpy(output, "KernelSU");
-
-      break;
-    }
-  }
+  if (impl.impl == RootKernelSU) name = "KernelSU";
 #endif
+  snprintf(output, LONGEST_ROOT_IMPL_NAME, "%s", name);
 }
 
 /* INFO: The fields of one mountinfo line are `struct mount_entry` in

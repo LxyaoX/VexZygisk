@@ -22,7 +22,7 @@ endif
 
 # Everything here is C: the two hook engines that needed a C++ bridge are gone,
 # so the module only has to agree with its own headers.
-LOADER_CFLAGS = -std=c18 -D_GNU_SOURCE -Wall -Wextra -fno-stack-protector -fomit-frame-pointer \
+LOADER_CFLAGS = -std=c18 -D_GNU_SOURCE -Wall -Wextra -Wstrict-prototypes -Wold-style-definition -fno-stack-protector -fomit-frame-pointer \
 				-Wno-builtin-macro-redefined                                                 \
 				$(ROOT_IMPL_DEF)                                                            \
 				'-D__FILE__=__FILE_NAME__' -DZKSU_VERSION=\"$(ZKSU_VERSION)\"
