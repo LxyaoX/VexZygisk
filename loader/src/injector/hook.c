@@ -144,6 +144,7 @@ static struct plti plti_ctx;
 
 static struct plt_hook_entry *plt_hook_list = NULL;
 static size_t plt_hook_list_count = 0;
+static size_t plt_hook_list_cap = 0;
 
 static struct jni_hook_entry *jni_hook_list = NULL;
 static size_t jni_hook_list_count = 0;
@@ -178,15 +179,21 @@ static bool hooks_removed = false;
 static bool enable_unloader = false;
 static bool has_abandoned_modules = false;
 
-/* INFO: Helper function to add to PLT hook list */
 static bool plt_hook_list_add(const char *lib_path, const char *symbol, void *new_func, void **backup) {
-  struct plt_hook_entry *new_plt_hook_list = realloc(plt_hook_list, (plt_hook_list_count + 1) * sizeof(struct plt_hook_entry));
-  if (!new_plt_hook_list) {
-    LOGE("Failed to reallocate buffer for PLT hook list");
+  if (plt_hook_list_count == plt_hook_list_cap) {
+    size_t next_cap = plt_hook_list_cap == 0 ? 16 : plt_hook_list_cap * 2;
+    if (next_cap > SIZE_MAX / sizeof(struct plt_hook_entry)) return false;
 
-    return false;
+    struct plt_hook_entry *new_plt_hook_list = realloc(plt_hook_list, next_cap * sizeof(struct plt_hook_entry));
+    if (!new_plt_hook_list) {
+      LOGE("Failed to reallocate buffer for PLT hook list");
+
+      return false;
+    }
+
+    plt_hook_list = new_plt_hook_list;
+    plt_hook_list_cap = next_cap;
   }
-  plt_hook_list = new_plt_hook_list;
 
   plt_hook_list[plt_hook_list_count].lib_path = lib_path;
   plt_hook_list[plt_hook_list_count].symbol = symbol;
@@ -553,37 +560,34 @@ void hook_jni_methods(JNIEnv *env, const char *clz, JNINativeMethod *methods, in
 /* INFO: JNI method hook definitions */
 #include "jni_hooks.h"
 
+typedef jint (*get_created_java_vms_fn)(JavaVM **, jsize, jsize *);
+
+static bool find_nativehelper_visitor(const struct map_entry *map, void *userdata) {
+  if (map->path == NULL || !strstr(map->path, "/libnativehelper.so")) return true;
+
+  /* RTLD_NOLOAD returns the existing handle without changing refcount. */
+  void *handle = dlopen(map->path, RTLD_LAZY | RTLD_NOLOAD);
+  if (!handle) {
+    LOGE("Failed to dlopen %s: %s", map->path, dlerror());
+
+    return false;
+  }
+
+  get_created_java_vms_fn *out = (get_created_java_vms_fn *)userdata;
+  *out = (get_created_java_vms_fn)dlsym(handle, "JNI_GetCreatedJavaVMs");
+
+  return false;
+}
+
 static void initialize_jni_hook(void) {
-  jint (*get_created_java_vms)(JavaVM **, jsize, jsize *) = (jint (*)(JavaVM **, jsize, jsize *))dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
+  get_created_java_vms_fn get_created_java_vms =
+      (get_created_java_vms_fn)dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
   if (!get_created_java_vms) {
-    struct maps_info *maps = parse_maps_safe("self");
-    if (!maps) {
-      LOGE("Failed to scan maps for plt_hook_register_v4");
+    if (!scan_maps_safe("self", find_nativehelper_visitor, &get_created_java_vms)) {
+      LOGE("Failed to scan maps for libnativehelper.so");
 
       return;
     }
-
-    for (size_t i = 0; i < maps->length; i++) {
-      struct map_entry *map = &maps->maps[i];
-      if (map->path == NULL || !strstr(map->path, "/libnativehelper.so")) continue;
-
-      /* INFO: RTLD_NOLOAD answers the TODO that lived here: the library is
-                already mapped (it is in our own maps), so this hands back the
-                existing handle without bumping the reference count — and
-                without the dlopen/dlclose pair that briefly moved it. */
-      void *handle = dlopen(map->path, RTLD_LAZY | RTLD_NOLOAD);
-      if (!handle) {
-        LOGE("Failed to dlopen %s: %s", map->path, dlerror());
-
-        break;
-      }
-
-      get_created_java_vms = (jint (*)(JavaVM **, jsize, jsize *))dlsym(handle, "JNI_GetCreatedJavaVMs");
-
-      break;
-    }
-
-    free_maps(maps);
 
     if (!get_created_java_vms) {
       LOGE("Failed to find JNI_GetCreatedJavaVMs");
@@ -692,7 +696,16 @@ static void api_plt_hook_exclude(const char *regex, const char *symbol) {
   regex_t re;
   if (regcomp(&re, regex, REG_NOSUB) != 0) return;
 
-  char *symbol_copy = symbol ? strdup(symbol) : NULL;
+  char *symbol_copy = NULL;
+  if (symbol) {
+    symbol_copy = strdup(symbol);
+    if (!symbol_copy) {
+      PLOGE("copy the excluded symbol name");
+      regfree(&re);
+
+      return;
+    }
+  }
 
   pthread_mutex_lock(&g_ctx->hook_info_lock);
 
@@ -752,6 +765,7 @@ static void free_plt_hook_list(void) {
   free(plt_hook_list);
   plt_hook_list = NULL;
   plt_hook_list_count = 0;
+  plt_hook_list_cap = 0;
 }
 
 /* The mapping table one batch of hook registrations shares.
@@ -783,13 +797,51 @@ static void plt_hook_forget_maps(void) {
   plt_hook_maps_cache = NULL;
 }
 
+static bool plt_hook_commit_visitor(const struct map_entry *map, void *userdata) {
+  if (map->path == NULL || map->offset != 0 || !map->is_private || !(map->perms & PROT_READ)) {
+    return true;
+  }
+
+  bool *any_failed = (bool *)userdata;
+  for (size_t r = 0; r < g_ctx->register_info_count; r++) {
+    struct register_info *reg = &g_ctx->register_info[r];
+    if (regexec(&reg->regex, map->path, 0, NULL, 0) != 0) continue;
+
+    bool ignored = false;
+    for (size_t ig = 0; ig < g_ctx->ignore_info_count; ig++) {
+      struct ignore_info *ign = &g_ctx->ignore_info[ig];
+      if (regexec(&ign->regex, map->path, 0, NULL, 0) != 0) continue;
+      if (ign->symbol && strcmp(ign->symbol, reg->symbol) != 0) continue;
+
+      ignored = true;
+
+      break;
+    }
+
+    if (!ignored && !plti_add_hook(&plti_ctx, map->path, reg->symbol, reg->callback, reg->backup)) {
+      LOGE("Failed to register PLT hook for %s in %s", reg->symbol, map->path);
+
+      *any_failed = true;
+    }
+  }
+
+  return true;
+}
+
 static bool api_plt_hook_commit(void) {
-  if (!g_ctx || g_ctx->register_info_count == 0) return false;
+  if (!g_ctx) return false;
 
   pthread_mutex_lock(&g_ctx->hook_info_lock);
 
-  struct maps_info *map_infos = parse_maps_safe("self");
-  if (!map_infos) {
+  if (g_ctx->register_info_count == 0) {
+    plt_hook_forget_maps();
+    pthread_mutex_unlock(&g_ctx->hook_info_lock);
+
+    return false;
+  }
+
+  bool any_failed = false;
+  if (!scan_maps_safe("self", plt_hook_commit_visitor, &any_failed)) {
     LOGE("Failed to scan maps for self");
 
     pthread_mutex_unlock(&g_ctx->hook_info_lock);
@@ -797,43 +849,10 @@ static bool api_plt_hook_commit(void) {
     return false;
   }
 
-  bool any_failed = false;
-  for (size_t i = 0; i < map_infos->length; i++) {
-    struct map_entry *map = &map_infos->maps[i];
-    if (map->path == NULL || map->offset != 0 || !map->is_private || !(map->perms & PROT_READ)) continue;
-
-    for (size_t r = 0; r < g_ctx->register_info_count; r++) {
-      struct register_info *reg = &g_ctx->register_info[r];
-      if (regexec(&reg->regex, map->path, 0, NULL, 0) != 0) continue;
-
-      bool ignored = false;
-      for (size_t ig = 0; ig < g_ctx->ignore_info_count; ig++) {
-        struct ignore_info *ign = &g_ctx->ignore_info[ig];
-        if (regexec(&ign->regex, map->path, 0, NULL, 0) != 0) continue;
-        if (ign->symbol && strcmp(ign->symbol, reg->symbol) != 0) continue;
-
-        ignored = true;
-
-        break;
-      }
-
-      if (!ignored && !plti_add_hook(&plti_ctx, map->path, reg->symbol, reg->callback, reg->backup)) {
-        LOGE("Failed to register PLT hook for %s in %s", reg->symbol, map->path);
-
-        any_failed = true;
-      }
-    }
-  }
-
-  free_maps(map_infos);
-
   clear_hook_info(g_ctx);
+  plt_hook_forget_maps();
 
   pthread_mutex_unlock(&g_ctx->hook_info_lock);
-
-  /* INFO: The batch is over: what the registrations shared no longer describes the
-            process, because what they registered has just been mapped into it. */
-  plt_hook_forget_maps();
 
   return !any_failed;
 }
