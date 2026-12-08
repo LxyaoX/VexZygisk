@@ -58,9 +58,7 @@ static void *entry_thread(void *arg) {
   if (fstat(fd, &st0) == -1) {
     LOGE(" - Failed to get initial client fd stats: %s", strerror(errno));
 
-    /* INFO: This thread owns the client fd and closes it at the end of a
-              successful run. Leaving it open here leaks one descriptor per
-              failure, in a process that lives as long as the daemon does. */
+    /* Close owned client fd on error to avoid descriptor leaks. */
     close(fd);
 
     free(args);
@@ -74,12 +72,7 @@ static void *entry_thread(void *arg) {
 
   module_entry(fd);
 
-  /* INFO: Only attempt to close the client fd if it appears to be the same file
-             and if we can successfully stat it again. This prevents double closes
-             if the module companion already closed the fd. Comparing the device
-             alongside the inode keeps an unrelated fd that was reused for a file
-             with the same inode number on another filesystem from passing.
-  */
+  /* Close client fd only if dev/ino/type still match, avoiding double-close if module closed it. */
   struct stat st1;
   if (fstat(fd, &st1) != -1 && st0.st_dev == st1.st_dev && st0.st_ino == st1.st_ino &&
       ((st0.st_mode ^ st1.st_mode) & S_IFMT) == 0) {
@@ -94,9 +87,7 @@ static void *entry_thread(void *arg) {
 }
 
 void companion_entry(int fd) {
-  /* INFO: Installed before the first write. A peer that has already gone away
-            turns a write into SIGPIPE, whose default action kills the process
-            instead of letting the error paths below run. */
+  /* Ignore SIGPIPE so disconnected peers return EPIPE instead of killing the companion. */
   struct sigaction sa = { .sa_handler = SIG_IGN };
   sigaction(SIGPIPE, &sa, NULL);
 
@@ -158,7 +149,7 @@ void companion_entry(int fd) {
 
       close(client_fd);
 
-      break;
+      continue;
     }
 
     args->fd = client_fd;
@@ -170,31 +161,29 @@ void companion_entry(int fd) {
     if (ret != sizeof(uint8_t)) {
       LOGE("Failed to send client_fd in ZygiskdCompanion: Expected %zu, got %zd", sizeof(uint8_t), ret);
 
-      /* INFO: One client that went away before its hand-off completed is
-                that client's failure: the control socket is still fine, and
-                ending the companion here would drop service for every other
-                client of this module until the daemon notices and respawns.
-                The daemon-side holder decides when the control socket is
-                done - the checks at the top of this loop. */
+      /* Keep serving other clients if a single peer disconnected during hand-off. */
       free(args);
       close(client_fd);
 
       continue;
     }
 
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+
     pthread_t thread;
-    if (pthread_create(&thread, NULL, entry_thread, (void *)args) != 0) {
+    int create_rc = pthread_create(&thread, &attr, entry_thread, (void *)args);
+    pthread_attr_destroy(&attr);
+
+    if (create_rc != 0) {
       LOGE(" - Failed to create thread for companion module");
 
       close(client_fd);
       free(args);
 
-      /* INFO: One failed spawn should not tear down the companion for every
-                later client; keep serving. */
       continue;
     }
-
-    pthread_detach(thread);
   }
 
   cleanup:
