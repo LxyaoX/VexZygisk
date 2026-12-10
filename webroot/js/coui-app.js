@@ -12,6 +12,7 @@ const KNOWN_LANGS = [
 ]
 
 const RTL_LANGS = new Set(['ar_EG', 'fa_IR', 'he_IL'])
+const TABS = ['home', 'modules', 'actions', 'settings']
 
 const ICONS = {
   ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
@@ -106,15 +107,9 @@ function updateThemeLabel() {
   }
   $('current_theme_label').textContent = map[mode] || mode
 
-  const shortMap = {
-    system_based: t.system_based,
-    light: t.light,
-    dark: t.dark,
-    amoled: t.amoled
-  }
   document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
     const key = btn.dataset.themeChoice
-    btn.textContent = shortMap[key] || key
+    btn.textContent = map[key] || key
   })
 }
 
@@ -178,6 +173,7 @@ async function setLanguage(code) {
   html.dir = RTL_LANGS.has(code) ? 'rtl' : 'ltr'
 
   applyStaticStrings()
+  positionIndicator(TABS.indexOf(currentTab))
 }
 
 function applyStaticStrings() {
@@ -470,7 +466,21 @@ async function refreshAll(spin = false) {
   }
 }
 
-/* ===== Navigation & Scroll Collapsing TopAppBar ===== */
+/* ===== Liquid Glass Navigation Bar (Sliding Indicator + Drag + Spotlight) ===== */
+function positionIndicator(fractionalIndex) {
+  const indicator = $('nav_indicator')
+  const capsule = $('nav_capsule')
+  if (!indicator || !capsule) return
+
+  const rtl = document.documentElement.dir === 'rtl'
+  const idx = Math.max(0, Math.min(TABS.length - 1, fractionalIndex))
+  const visualIdx = rtl ? (TABS.length - 1 - idx) : idx
+  const innerWidth = capsule.clientWidth - 10
+  const itemWidth = innerWidth / TABS.length
+  const x = visualIdx * itemWidth
+  indicator.style.transform = `translate3d(${x}px, 0, 0)`
+}
+
 function updateTopbarTitle() {
   const titles = {
     home: $('home_large_title').textContent,
@@ -482,17 +492,103 @@ function updateTopbarTitle() {
 }
 
 function switchTab(tab) {
-  if (tab === currentTab) return
-  currentTab = tab
-  document.querySelectorAll('.coui-page').forEach((sec) => {
-    sec.classList.toggle('is-active', sec.id === `page_${tab}`)
+  const idx = TABS.indexOf(tab)
+  if (idx === -1) return
+  if (tab !== currentTab) {
+    currentTab = tab
+    document.querySelectorAll('.coui-page').forEach((sec) => {
+      sec.classList.toggle('is-active', sec.id === `page_${tab}`)
+    })
+    document.querySelectorAll('.coui-nav-item').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.tab === tab)
+    })
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    updateTopbarTitle()
+    onScroll()
+  }
+  positionIndicator(idx)
+}
+
+function setupLiquidCapsuleNav() {
+  const capsule = $('nav_capsule')
+  let dragging = false
+  let pointerId = null
+  let startX = 0
+  let moved = false
+  let dragIndex = 0
+
+  const updateSpotlight = (e) => {
+    const rect = capsule.getBoundingClientRect()
+    const x = ((e.clientX - rect.left) / rect.width) * 100
+    const y = ((e.clientY - rect.top) / rect.height) * 100
+    capsule.style.setProperty('--spot-x', `${x.toFixed(1)}%`)
+    capsule.style.setProperty('--spot-y', `${y.toFixed(1)}%`)
+  }
+
+  const indexFromClientX = (clientX) => {
+    const rect = capsule.getBoundingClientRect()
+    const inner = Math.max(1, rect.width - 10)
+    const rel = Math.max(0, Math.min(1, (clientX - rect.left - 5) / inner))
+    const raw = rel * TABS.length - 0.5
+    const clamped = Math.max(0, Math.min(TABS.length - 1, raw))
+    return document.documentElement.dir === 'rtl' ? (TABS.length - 1 - clamped) : clamped
+  }
+
+  capsule.addEventListener('pointerdown', (e) => {
+    pointerId = e.pointerId
+    startX = e.clientX
+    moved = false
+    dragging = true
+    capsule.classList.add('is-pressed')
+    capsule.style.setProperty('--spot-opacity', '1')
+    updateSpotlight(e)
   })
+
+  capsule.addEventListener('pointermove', (e) => {
+    updateSpotlight(e)
+    if (e.pointerType === 'mouse' && !dragging) {
+      capsule.style.setProperty('--spot-opacity', '0.65')
+    }
+    if (!dragging || e.pointerId !== pointerId) return
+    if (!moved && Math.abs(e.clientX - startX) > 10) {
+      moved = true
+      capsule.classList.add('is-dragging')
+      capsule.setPointerCapture(pointerId)
+    }
+    if (moved) {
+      dragIndex = indexFromClientX(e.clientX)
+      positionIndicator(dragIndex)
+      const nearest = Math.round(dragIndex)
+      document.querySelectorAll('.coui-nav-item').forEach((btn, i) => {
+        btn.classList.toggle('is-active', i === nearest)
+      })
+    }
+  })
+
+  const endGesture = (e) => {
+    if (!dragging || e.pointerId !== pointerId) return
+    dragging = false
+    capsule.classList.remove('is-pressed', 'is-dragging')
+    capsule.style.setProperty('--spot-opacity', '0')
+    if (moved) {
+      const targetIdx = Math.max(0, Math.min(TABS.length - 1, Math.round(dragIndex)))
+      switchTab(TABS[targetIdx])
+    }
+  }
+
+  capsule.addEventListener('pointerup', endGesture)
+  capsule.addEventListener('pointercancel', endGesture)
+  capsule.addEventListener('pointerleave', () => {
+    if (!dragging) capsule.style.setProperty('--spot-opacity', '0')
+  })
+
   document.querySelectorAll('.coui-nav-item').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.tab === tab)
+    btn.addEventListener('click', () => {
+      if (!moved) switchTab(btn.dataset.tab)
+    })
   })
-  window.scrollTo({ top: 0, behavior: 'instant' })
-  updateTopbarTitle()
-  onScroll()
+
+  window.addEventListener('resize', () => positionIndicator(TABS.indexOf(currentTab)))
 }
 
 function onScroll() {
@@ -543,9 +639,7 @@ function bindEvents() {
     })
   }
 
-  document.querySelectorAll('.coui-nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab))
-  })
+  setupLiquidCapsuleNav()
 
   $('refresh_btn').addEventListener('click', () => refreshAll(true))
 
@@ -625,6 +719,7 @@ async function init() {
 
   await setLanguage(detectInitialLang())
   applyTheme(getSavedTheme())
+  positionIndicator(0)
   await refreshAll(false)
   discoverLanguages()
 }

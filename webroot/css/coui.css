@@ -1,6 +1,8 @@
 /*
- * COUI-Kit inspired WebUI Design System
- * Reference: https://github.com/ItosEO/COUI-Kit (ColorOS COUI visual language)
+ * COUI-Kit + ItosEO/KernelSU Liquid Glass WebUI Design System
+ * Reference:
+ *   - https://github.com/ItosEO/COUI-Kit
+ *   - https://github.com/ItosEO/KernelSU (BottomBarCoui & FloatingBottomBar)
  */
 
 :root {
@@ -12,9 +14,27 @@
   --coui-bg-subtle: #e9ebee;
   --coui-bg-pressed: rgba(0, 0, 0, 0.05);
   --coui-bg-selected: #e0efff;
-  --coui-bg-glass: rgba(255, 255, 255, 0.78);
   --coui-bg-sheet: #ffffff;
   --coui-scrim: rgba(0, 0, 0, 0.36);
+
+  /* Liquid Glass Tokens (Light) */
+  --lg-surface: rgba(255, 255, 255, 0.56);
+  --lg-surface-strong: rgba(255, 255, 255, 0.72);
+  --lg-indicator: rgba(255, 255, 255, 0.78);
+  --lg-indicator-tint: rgba(0, 128, 255, 0.10);
+  --lg-rim-top: rgba(255, 255, 255, 0.96);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.52);
+  --lg-rim-border: rgba(255, 255, 255, 0.65);
+  --lg-inner-shadow: inset 0 -1px 4px rgba(15, 23, 42, 0.06), inset 0 1.5px 1px rgba(255, 255, 255, 0.92);
+  --lg-indicator-shadow:
+    0 2px 10px rgba(15, 23, 42, 0.08),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 2px rgba(15, 23, 42, 0.06);
+  --lg-spotlight: rgba(255, 255, 255, 0.55);
+  --lg-outer-shadow:
+    0 14px 38px rgba(15, 23, 42, 0.14),
+    0 4px 12px rgba(15, 23, 42, 0.07),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
 
   /* Text Hierarchy */
   --coui-text-primary: rgba(0, 0, 0, 0.90);
@@ -34,12 +54,10 @@
   --coui-danger: #ea3447;
   --coui-danger-soft: rgba(234, 52, 71, 0.12);
 
-  /* Dividers, Borders & Shadows */
+  /* Dividers & Shadows */
   --coui-divider: rgba(0, 0, 0, 0.07);
-  --coui-contour: rgba(255, 255, 255, 0.78);
-  --coui-border-glass: rgba(0, 0, 0, 0.06);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --coui-shadow-card: 0 2px 12px rgba(15, 23, 42, 0.04);
-  --coui-shadow-float: 0 10px 32px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
   --coui-shadow-sheet: 0 -12px 44px rgba(15, 23, 42, 0.16);
 
   /* Geometry & Motion */
@@ -50,7 +68,7 @@
   --coui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --coui-font: "Poppins", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 
-  /* Safe area insets (KernelSU insets.css + standard env fallback) */
+  /* Safe area insets */
   --safe-top: max(var(--window-inset-top, 0px), env(safe-area-inset-top, 0px));
   --safe-bottom: max(var(--window-inset-bottom, 0px), env(safe-area-inset-bottom, 0px));
 }
@@ -61,10 +79,28 @@ html[data-theme="dark"] {
   --coui-bg-card: #1d1f23;
   --coui-bg-subtle: #2a2d33;
   --coui-bg-pressed: rgba(255, 255, 255, 0.08);
-  --coui-bg-selected: rgba(26, 140, 255, 0.20);
-  --coui-bg-glass: rgba(34, 36, 42, 0.80);
+  --coui-bg-selected: rgba(26, 140, 255, 0.22);
   --coui-bg-sheet: #1d1f23;
-  --coui-scrim: rgba(0, 0, 0, 0.60);
+  --coui-scrim: rgba(0, 0, 0, 0.62);
+
+  /* Liquid Glass Tokens (Dark) */
+  --lg-surface: rgba(36, 39, 46, 0.56);
+  --lg-surface-strong: rgba(42, 46, 54, 0.72);
+  --lg-indicator: rgba(255, 255, 255, 0.16);
+  --lg-indicator-tint: rgba(26, 140, 255, 0.18);
+  --lg-rim-top: rgba(255, 255, 255, 0.34);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.10);
+  --lg-rim-border: rgba(255, 255, 255, 0.16);
+  --lg-inner-shadow: inset 0 -1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  --lg-indicator-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.32),
+    inset 0 1px 1px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.28);
+  --lg-spotlight: rgba(255, 255, 255, 0.18);
+  --lg-outer-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.52),
+    0 4px 12px rgba(0, 0, 0, 0.32),
+    0 0 0 0.5px rgba(255, 255, 255, 0.10);
 
   --coui-text-primary: rgba(255, 255, 255, 0.92);
   --coui-text-secondary: rgba(255, 255, 255, 0.62);
@@ -82,25 +118,41 @@ html[data-theme="dark"] {
   --coui-danger-soft: rgba(255, 77, 95, 0.18);
 
   --coui-divider: rgba(255, 255, 255, 0.08);
-  --coui-contour: rgba(255, 255, 255, 0.14);
-  --coui-border-glass: rgba(255, 255, 255, 0.10);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --coui-shadow-card: 0 4px 16px rgba(0, 0, 0, 0.26);
-  --coui-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.46), 0 2px 10px rgba(0, 0, 0, 0.30);
   --coui-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.56);
 }
 
 html[data-theme="amoled"] {
   color-scheme: dark;
   --coui-bg-page: #000000;
-  --coui-bg-card: #1a1a1a;
-  --coui-bg-subtle: #2c2c2e;
+  --coui-bg-card: #161618;
+  --coui-bg-subtle: #28282b;
   --coui-bg-pressed: rgba(255, 255, 255, 0.10);
-  --coui-bg-selected: rgba(26, 140, 255, 0.22);
-  --coui-bg-glass: rgba(26, 26, 26, 0.84);
-  --coui-bg-sheet: #161618;
-  --coui-scrim: rgba(0, 0, 0, 0.72);
+  --coui-bg-selected: rgba(26, 140, 255, 0.24);
+  --coui-bg-sheet: #141416;
+  --coui-scrim: rgba(0, 0, 0, 0.74);
 
-  --coui-text-primary: rgba(255, 255, 255, 0.92);
+  /* Liquid Glass Tokens (AMOLED) */
+  --lg-surface: rgba(24, 24, 28, 0.62);
+  --lg-surface-strong: rgba(30, 30, 36, 0.78);
+  --lg-indicator: rgba(255, 255, 255, 0.16);
+  --lg-indicator-tint: rgba(26, 140, 255, 0.20);
+  --lg-rim-top: rgba(255, 255, 255, 0.36);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.11);
+  --lg-rim-border: rgba(255, 255, 255, 0.18);
+  --lg-inner-shadow: inset 0 -1px 4px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.24);
+  --lg-indicator-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.44),
+    inset 0 1px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.34);
+  --lg-spotlight: rgba(255, 255, 255, 0.20);
+  --lg-outer-shadow:
+    0 16px 44px rgba(0, 0, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.48),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
+
+  --coui-text-primary: rgba(255, 255, 255, 0.93);
   --coui-text-secondary: rgba(255, 255, 255, 0.62);
   --coui-text-muted: rgba(255, 255, 255, 0.44);
 
@@ -116,10 +168,8 @@ html[data-theme="amoled"] {
   --coui-danger-soft: rgba(255, 77, 95, 0.18);
 
   --coui-divider: rgba(255, 255, 255, 0.09);
-  --coui-contour: rgba(255, 255, 255, 0.15);
-  --coui-border-glass: rgba(255, 255, 255, 0.12);
-  --coui-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.36);
-  --coui-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.60), 0 2px 10px rgba(0, 0, 0, 0.42);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --coui-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.40);
   --coui-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.70);
 }
 
@@ -145,19 +195,19 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: contain;
-  transition: background-color 0.22s ease, color 0.22s ease;
+  transition: background-color 0.24s ease, color 0.24s ease;
 }
 
-/* ===== Layered 6-Pass Progressive Top Blur (from COUI-Kit Pages) ===== */
+/* ===== Layered 6-Pass Progressive Top Blur ===== */
 .coui-top-blur {
-  --blur-height: calc(74px + var(--safe-top));
+  --blur-height: calc(80px + var(--safe-top));
   position: fixed;
   inset: 0 0 auto;
   height: var(--blur-height);
   z-index: 20;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.22s ease;
+  transition: opacity 0.24s ease;
 }
 
 .coui-top-blur.is-visible {
@@ -179,7 +229,7 @@ body {
 .coui-top-blur > span:nth-child(3) { --blur: 4px;  --solid: 0.45; --end: 70%;  }
 .coui-top-blur > span:nth-child(4) { --blur: 8px;  --solid: 0.30; --end: 55%;  }
 .coui-top-blur > span:nth-child(5) { --blur: 14px; --solid: 0.15; --end: 40%;  }
-.coui-top-blur > span:nth-child(6) { --blur: 22px; --solid: 0.00; --end: 25%;  }
+.coui-top-blur > span:nth-child(6) { --blur: 24px; --solid: 0.00; --end: 25%;  }
 
 /* ===== Compact Sticky TopAppBar ===== */
 .coui-topbar {
@@ -203,7 +253,7 @@ body {
   color: var(--coui-text-primary);
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 0.2s var(--coui-ease-spring), transform 0.2s var(--coui-ease-spring);
+  transition: opacity 0.22s var(--coui-ease-spring), transform 0.22s var(--coui-ease-spring);
   pointer-events: auto;
 }
 
@@ -212,13 +262,16 @@ body {
   transform: translateY(0);
 }
 
+/* Liquid Glass TopAppBarButton */
 .coui-icon-btn {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   appearance: none;
-  border: 1px solid var(--coui-border-glass);
-  background: var(--coui-bg-glass);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  border: 0;
+  background: var(--lg-surface-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
   color: var(--coui-text-primary);
   width: 40px;
   height: 40px;
@@ -227,17 +280,33 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 var(--coui-contour);
-  transition: transform 0.16s var(--coui-ease-spring), background-color 0.16s ease;
+  box-shadow: var(--lg-outer-shadow), var(--lg-inner-shadow);
+  transition: transform 0.2s var(--coui-ease-spring), background-color 0.2s ease;
+}
+
+.coui-icon-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(155deg, var(--lg-rim-top) 0%, transparent 48%, var(--lg-rim-bottom) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 .coui-icon-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.90);
 }
 
 .coui-icon-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
+  position: relative;
+  z-index: 1;
 }
 
 .coui-icon-btn.is-spinning svg {
@@ -252,7 +321,7 @@ body {
 .coui-main {
   max-width: 680px;
   margin: 0 auto;
-  padding: calc(var(--safe-top) + 56px) 16px calc(108px + var(--safe-bottom));
+  padding: calc(var(--safe-top) + 56px) 16px calc(116px + var(--safe-bottom));
 }
 
 .coui-page {
@@ -301,7 +370,7 @@ body {
   overflow: hidden;
   border-radius: var(--coui-radius-card);
   background: var(--coui-bg-card);
-  box-shadow: var(--coui-shadow-card);
+  box-shadow: var(--coui-shadow-card), var(--coui-card-rim);
   padding: 20px;
   margin-bottom: 16px;
   display: flex;
@@ -339,6 +408,7 @@ body {
 }
 
 .coui-hero-icon {
+  position: relative;
   width: 52px;
   height: 52px;
   border-radius: 18px;
@@ -348,6 +418,7 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .coui-hero-icon svg {
@@ -356,6 +427,7 @@ body {
 }
 
 .coui-hero-body {
+  position: relative;
   min-width: 0;
   flex: 1;
 }
@@ -392,7 +464,7 @@ body {
 .coui-group {
   background: var(--coui-bg-card);
   border-radius: var(--coui-radius-card);
-  box-shadow: var(--coui-shadow-card);
+  box-shadow: var(--coui-shadow-card), var(--coui-card-rim);
   overflow: hidden;
   padding: 2px 0;
 }
@@ -615,7 +687,7 @@ html[dir="rtl"] .coui-chevron {
 }
 
 .coui-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.94);
 }
 
 .coui-btn:disabled {
@@ -631,6 +703,7 @@ html[dir="rtl"] .coui-chevron {
 .coui-btn-primary {
   background: var(--coui-accent);
   color: var(--coui-text-on-accent);
+  box-shadow: 0 4px 14px rgba(0, 128, 255, 0.26);
 }
 
 .coui-btn-secondary {
@@ -706,7 +779,7 @@ html[dir="rtl"] .coui-chevron {
   font-weight: 500;
 }
 
-/* ===== Floating Capsule Bottom NavigationBar (COUI-Kit Signature) ===== */
+/* ===== Liquid Glass Floating Capsule NavigationBar (BottomBarCoui + FloatingBottomBar) ===== */
 .coui-nav-dock {
   position: fixed;
   left: 0;
@@ -720,56 +793,170 @@ html[dir="rtl"] .coui-chevron {
 }
 
 .coui-nav-capsule {
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-opacity: 0;
   pointer-events: auto;
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
-  gap: 4px;
   width: min(100%, 400px);
-  padding: 6px;
+  height: 62px;
+  padding: 5px;
   border-radius: var(--coui-radius-pill);
-  background: var(--coui-bg-glass);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
-  border: 1px solid var(--coui-border-glass);
-  box-shadow: var(--coui-shadow-float), inset 0 1px 0 var(--coui-contour);
+  background: var(--lg-surface);
+  -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.04) contrast(1.03);
+  backdrop-filter: blur(28px) saturate(195%) brightness(1.04) contrast(1.03);
+  box-shadow: var(--lg-outer-shadow), var(--lg-inner-shadow);
+  touch-action: pan-y;
+  user-select: none;
+  transition: transform 0.22s var(--coui-ease-spring), box-shadow 0.22s ease;
+}
+
+/* Dual-peak specular rim highlight (inspired by BloomStroke / CouiEdge) */
+.coui-nav-capsule::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    145deg,
+    var(--lg-rim-top) 0%,
+    rgba(255, 255, 255, 0.04) 42%,
+    rgba(255, 255, 255, 0.02) 60%,
+    var(--lg-rim-bottom) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Interactive Spotlight glow following touch/pointer */
+.coui-nav-capsule::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    120px circle at var(--spot-x) var(--spot-y),
+    var(--lg-spotlight),
+    transparent 70%
+  );
+  opacity: var(--spot-opacity);
+  transition: opacity 0.22s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.coui-nav-capsule.is-pressed {
+  transform: scale(0.985);
+}
+
+/* Sliding Liquid Glass Pill Indicator */
+.coui-nav-indicator {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: calc((100% - 10px) / 4);
+  height: calc(100% - 10px);
+  border-radius: var(--coui-radius-pill);
+  background: linear-gradient(180deg, var(--lg-indicator) 0%, var(--lg-indicator-tint) 100%);
+  box-shadow: var(--lg-indicator-shadow);
+  pointer-events: none;
+  z-index: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1.18, 0.36, 1),
+    background 0.24s ease;
+  will-change: transform;
+}
+
+.coui-nav-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(170deg, var(--lg-rim-top) 0%, transparent 55%, var(--lg-rim-bottom) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.coui-nav-capsule.is-dragging .coui-nav-indicator {
+  transition: none;
 }
 
 .coui-nav-item {
+  position: relative;
+  z-index: 2;
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--coui-text-secondary);
   font-family: inherit;
   border-radius: var(--coui-radius-pill);
-  padding: 7px 6px;
+  height: 100%;
+  padding: 4px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
   cursor: pointer;
-  transition: background-color 0.22s var(--coui-ease-spring), color 0.2s ease, transform 0.14s var(--coui-ease-spring);
+  transition: color 0.2s ease, transform 0.16s var(--coui-ease-spring);
 }
 
 .coui-nav-item:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 
 .coui-nav-item.is-active {
-  background: var(--coui-accent-soft);
   color: var(--coui-accent);
 }
 
-.coui-nav-item svg {
+.coui-nav-icon-wrap {
+  position: relative;
   width: 22px;
   height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coui-nav-item svg {
+  width: 21px;
+  height: 21px;
+  transition: transform 0.26s var(--coui-ease-spring);
+}
+
+.coui-nav-item.is-active svg {
+  transform: scale(1.06);
+}
+
+.coui-nav-item .icon-filled {
+  display: none;
+}
+
+.coui-nav-item.is-active .icon-outline {
+  display: none;
+}
+
+.coui-nav-item.is-active .icon-filled {
+  display: block;
 }
 
 .coui-nav-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -782,6 +969,8 @@ html[dir="rtl"] .coui-chevron {
   inset: 0;
   z-index: 50;
   background: var(--coui-scrim);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.24s ease;
@@ -800,12 +989,12 @@ html[dir="rtl"] .coui-chevron {
   max-height: 78vh;
   background: var(--coui-bg-sheet);
   border-radius: var(--coui-radius-sheet) var(--coui-radius-sheet) 0 0;
-  box-shadow: var(--coui-shadow-sheet);
+  box-shadow: var(--coui-shadow-sheet), var(--coui-card-rim);
   padding: 10px 0 calc(20px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   transform: translateY(100%);
-  transition: transform 0.3s var(--coui-ease-spring);
+  transition: transform 0.32s var(--coui-ease-spring);
 }
 
 .coui-sheet-backdrop.is-open .coui-sheet {
@@ -886,11 +1075,11 @@ html[dir="rtl"] .coui-chevron {
   background: #ffffff;
 }
 
-/* ===== COUI Toast ===== */
+/* ===== COUI Floating Liquid Toast ===== */
 .coui-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(92px + var(--safe-bottom));
+  bottom: calc(96px + var(--safe-bottom));
   z-index: 60;
   transform: translate(-50%, 14px);
   opacity: 0;
@@ -898,12 +1087,15 @@ html[dir="rtl"] .coui-chevron {
   max-width: calc(100vw - 40px);
   padding: 10px 18px;
   border-radius: var(--coui-radius-pill);
-  background: rgba(24, 24, 27, 0.90);
+  background: rgba(24, 24, 27, 0.86);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: #ffffff;
   font-size: 13px;
   font-weight: 500;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-  transition: opacity 0.2s ease, transform 0.22s var(--coui-ease-spring);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.2s ease, transform 0.24s var(--coui-ease-spring);
 }
 
 .coui-toast.is-visible {
