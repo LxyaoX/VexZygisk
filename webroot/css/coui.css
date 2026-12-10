@@ -9,56 +9,72 @@
   color-scheme: light;
 
   /* Core COUI Light Palette */
-  --coui-bg-page: #f0f1f2;
-  --coui-bg-card: #ffffff;
-  --coui-bg-subtle: #e9ebee;
-  --coui-bg-pressed: rgba(0, 0, 0, 0.05);
-  --coui-bg-selected: #e0efff;
-  --coui-bg-sheet: #ffffff;
-  --coui-scrim: rgba(0, 0, 0, 0.36);
+  --coui-bg-page: #f2f4f7;
+  --coui-bg-card: rgba(255, 255, 255, 0.84);
+  --coui-card-border: rgba(255, 255, 255, 0.78);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --coui-bg-subtle: rgba(15, 23, 42, 0.055);
+  --coui-bg-pressed: rgba(15, 23, 42, 0.045);
+  --coui-bg-selected: rgba(0, 128, 255, 0.12);
+  --coui-bg-sheet: rgba(255, 255, 255, 0.80);
+  --coui-scrim: rgba(15, 23, 42, 0.30);
 
-  /* Liquid Glass Tokens (Light) */
-  --lg-surface: rgba(255, 255, 255, 0.56);
-  --lg-surface-strong: rgba(255, 255, 255, 0.72);
-  --lg-indicator: rgba(255, 255, 255, 0.78);
-  --lg-indicator-tint: rgba(0, 128, 255, 0.10);
-  --lg-rim-top: rgba(255, 255, 255, 0.96);
-  --lg-rim-bottom: rgba(255, 255, 255, 0.52);
-  --lg-rim-border: rgba(255, 255, 255, 0.65);
-  --lg-inner-shadow: inset 0 -1px 4px rgba(15, 23, 42, 0.06), inset 0 1.5px 1px rgba(255, 255, 255, 0.92);
+  /* Ambient Page Mesh (gives Liquid Glass real color & depth to refract) */
+  --coui-ambient-mesh:
+    radial-gradient(85% 45% at 15% 0%, rgba(0, 136, 255, 0.09) 0%, transparent 70%),
+    radial-gradient(75% 45% at 90% 18%, rgba(56, 189, 248, 0.07) 0%, transparent 70%),
+    radial-gradient(90% 45% at 50% 100%, rgba(0, 128, 255, 0.06) 0%, transparent 75%);
+
+  /* Liquid Glass Tokens (Light — ultra-translucent & refractive) */
+  --lg-surface: rgba(255, 255, 255, 0.24);
+  --lg-surface-strong: rgba(255, 255, 255, 0.32);
+  --lg-indicator: rgba(255, 255, 255, 0.42);
+  --lg-indicator-bottom: rgba(255, 255, 255, 0.14);
+  --lg-indicator-pressed: rgba(255, 255, 255, 0.26);
+  --lg-rim-top: rgba(255, 255, 255, 0.98);
+  --lg-rim-mid: rgba(255, 255, 255, 0.18);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.62);
+  --lg-inner-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.88),
+    inset 0 -1.5px 4px rgba(15, 23, 42, 0.05);
   --lg-indicator-shadow:
-    0 2px 10px rgba(15, 23, 42, 0.08),
-    inset 0 1px 1px rgba(255, 255, 255, 0.95),
-    inset 0 -1px 2px rgba(15, 23, 42, 0.06);
-  --lg-spotlight: rgba(255, 255, 255, 0.55);
+    0 2px 10px rgba(15, 23, 42, 0.06),
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px rgba(0, 128, 255, 0.08);
+  --lg-indicator-shadow-pressed:
+    0 6px 20px rgba(0, 128, 255, 0.14),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.98),
+    inset 0 -2px 6px rgba(15, 23, 42, 0.08);
+  --lg-spotlight: rgba(255, 255, 255, 0.62);
   --lg-outer-shadow:
-    0 14px 38px rgba(15, 23, 42, 0.14),
-    0 4px 12px rgba(15, 23, 42, 0.07),
-    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+    0 12px 36px rgba(15, 23, 42, 0.11),
+    0 3px 10px rgba(15, 23, 42, 0.05),
+    0 0 0 0.5px rgba(255, 255, 255, 0.45);
 
   /* Text Hierarchy */
   --coui-text-primary: rgba(0, 0, 0, 0.90);
-  --coui-text-secondary: rgba(0, 0, 0, 0.60);
-  --coui-text-muted: rgba(0, 0, 0, 0.42);
+  --coui-text-secondary: rgba(0, 0, 0, 0.58);
+  --coui-text-muted: rgba(0, 0, 0, 0.40);
   --coui-text-on-accent: #ffffff;
 
   /* Brand & Semantic Colors */
-  --coui-accent: #0080ff;
-  --coui-accent-hover: #0070e0;
-  --coui-accent-soft: rgba(0, 128, 255, 0.12);
+  --coui-accent: #007aff;
+  --coui-accent-hover: #006be0;
+  --coui-accent-soft: rgba(0, 122, 255, 0.11);
 
   --coui-success: #16a34a;
   --coui-success-soft: rgba(22, 163, 74, 0.12);
   --coui-warning: #d97706;
-  --coui-warning-soft: rgba(217, 119, 6, 0.14);
+  --coui-warning-soft: rgba(217, 119, 6, 0.13);
   --coui-danger: #ea3447;
-  --coui-danger-soft: rgba(234, 52, 71, 0.12);
+  --coui-danger-soft: rgba(234, 52, 71, 0.11);
 
   /* Dividers & Shadows */
-  --coui-divider: rgba(0, 0, 0, 0.07);
-  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --coui-shadow-card: 0 2px 12px rgba(15, 23, 42, 0.04);
-  --coui-shadow-sheet: 0 -12px 44px rgba(15, 23, 42, 0.16);
+  --coui-divider: rgba(15, 23, 42, 0.065);
+  --coui-shadow-card:
+    0 4px 20px rgba(15, 23, 42, 0.035),
+    0 1px 3px rgba(15, 23, 42, 0.025);
+  --coui-shadow-sheet: 0 -14px 48px rgba(15, 23, 42, 0.16);
 
   /* Geometry & Motion */
   --coui-radius-card: 24px;
@@ -75,32 +91,46 @@
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --coui-bg-page: #111214;
-  --coui-bg-card: #1d1f23;
-  --coui-bg-subtle: #2a2d33;
-  --coui-bg-pressed: rgba(255, 255, 255, 0.08);
+  --coui-bg-page: #0f1115;
+  --coui-bg-card: rgba(28, 31, 38, 0.78);
+  --coui-card-border: rgba(255, 255, 255, 0.08);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --coui-bg-subtle: rgba(255, 255, 255, 0.08);
+  --coui-bg-pressed: rgba(255, 255, 255, 0.07);
   --coui-bg-selected: rgba(26, 140, 255, 0.22);
-  --coui-bg-sheet: #1d1f23;
-  --coui-scrim: rgba(0, 0, 0, 0.62);
+  --coui-bg-sheet: rgba(26, 29, 35, 0.80);
+  --coui-scrim: rgba(0, 0, 0, 0.58);
+
+  --coui-ambient-mesh:
+    radial-gradient(85% 45% at 15% 0%, rgba(26, 140, 255, 0.11) 0%, transparent 70%),
+    radial-gradient(75% 45% at 90% 20%, rgba(56, 189, 248, 0.06) 0%, transparent 70%),
+    radial-gradient(90% 45% at 50% 100%, rgba(26, 140, 255, 0.08) 0%, transparent 75%);
 
   /* Liquid Glass Tokens (Dark) */
-  --lg-surface: rgba(36, 39, 46, 0.56);
-  --lg-surface-strong: rgba(42, 46, 54, 0.72);
+  --lg-surface: rgba(32, 36, 44, 0.30);
+  --lg-surface-strong: rgba(38, 42, 52, 0.42);
   --lg-indicator: rgba(255, 255, 255, 0.16);
-  --lg-indicator-tint: rgba(26, 140, 255, 0.18);
-  --lg-rim-top: rgba(255, 255, 255, 0.34);
-  --lg-rim-bottom: rgba(255, 255, 255, 0.10);
-  --lg-rim-border: rgba(255, 255, 255, 0.16);
-  --lg-inner-shadow: inset 0 -1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  --lg-indicator-bottom: rgba(255, 255, 255, 0.04);
+  --lg-indicator-pressed: rgba(255, 255, 255, 0.10);
+  --lg-rim-top: rgba(255, 255, 255, 0.42);
+  --lg-rim-mid: rgba(255, 255, 255, 0.06);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.16);
+  --lg-inner-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 4px rgba(0, 0, 0, 0.32);
   --lg-indicator-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.32),
-    inset 0 1px 1px rgba(255, 255, 255, 0.34),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.28);
-  --lg-spotlight: rgba(255, 255, 255, 0.18);
+    0 4px 14px rgba(0, 0, 0, 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.24);
+  --lg-indicator-shadow-pressed:
+    0 6px 22px rgba(26, 140, 255, 0.18),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.48),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.32);
+  --lg-spotlight: rgba(255, 255, 255, 0.22);
   --lg-outer-shadow:
-    0 16px 42px rgba(0, 0, 0, 0.52),
-    0 4px 12px rgba(0, 0, 0, 0.32),
-    0 0 0 0.5px rgba(255, 255, 255, 0.10);
+    0 16px 42px rgba(0, 0, 0, 0.48),
+    0 4px 12px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12);
 
   --coui-text-primary: rgba(255, 255, 255, 0.92);
   --coui-text-secondary: rgba(255, 255, 255, 0.62);
@@ -117,40 +147,49 @@ html[data-theme="dark"] {
   --coui-danger: #ff4d5f;
   --coui-danger-soft: rgba(255, 77, 95, 0.18);
 
-  --coui-divider: rgba(255, 255, 255, 0.08);
-  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --coui-shadow-card: 0 4px 16px rgba(0, 0, 0, 0.26);
+  --coui-divider: rgba(255, 255, 255, 0.075);
+  --coui-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.24);
   --coui-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.56);
 }
 
 html[data-theme="amoled"] {
   color-scheme: dark;
   --coui-bg-page: #000000;
-  --coui-bg-card: #161618;
-  --coui-bg-subtle: #28282b;
-  --coui-bg-pressed: rgba(255, 255, 255, 0.10);
+  --coui-bg-card: rgba(20, 20, 23, 0.86);
+  --coui-card-border: rgba(255, 255, 255, 0.09);
+  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --coui-bg-subtle: rgba(255, 255, 255, 0.09);
+  --coui-bg-pressed: rgba(255, 255, 255, 0.09);
   --coui-bg-selected: rgba(26, 140, 255, 0.24);
-  --coui-bg-sheet: #141416;
-  --coui-scrim: rgba(0, 0, 0, 0.74);
+  --coui-bg-sheet: rgba(18, 18, 21, 0.84);
+  --coui-scrim: rgba(0, 0, 0, 0.72);
+  --coui-ambient-mesh: none;
 
   /* Liquid Glass Tokens (AMOLED) */
-  --lg-surface: rgba(24, 24, 28, 0.62);
-  --lg-surface-strong: rgba(30, 30, 36, 0.78);
+  --lg-surface: rgba(18, 18, 22, 0.34);
+  --lg-surface-strong: rgba(24, 24, 28, 0.46);
   --lg-indicator: rgba(255, 255, 255, 0.16);
-  --lg-indicator-tint: rgba(26, 140, 255, 0.20);
-  --lg-rim-top: rgba(255, 255, 255, 0.36);
-  --lg-rim-bottom: rgba(255, 255, 255, 0.11);
-  --lg-rim-border: rgba(255, 255, 255, 0.18);
-  --lg-inner-shadow: inset 0 -1px 4px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.24);
+  --lg-indicator-bottom: rgba(255, 255, 255, 0.04);
+  --lg-indicator-pressed: rgba(255, 255, 255, 0.10);
+  --lg-rim-top: rgba(255, 255, 255, 0.44);
+  --lg-rim-mid: rgba(255, 255, 255, 0.07);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.18);
+  --lg-inner-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.26),
+    inset 0 -1px 4px rgba(0, 0, 0, 0.42);
   --lg-indicator-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.44),
-    inset 0 1px 1px rgba(255, 255, 255, 0.36),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.34);
-  --lg-spotlight: rgba(255, 255, 255, 0.20);
+    0 4px 16px rgba(0, 0, 0, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.38),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.32);
+  --lg-indicator-shadow-pressed:
+    0 6px 24px rgba(26, 140, 255, 0.20),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.50),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.40);
+  --lg-spotlight: rgba(255, 255, 255, 0.24);
   --lg-outer-shadow:
     0 16px 44px rgba(0, 0, 0, 0.72),
     0 4px 12px rgba(0, 0, 0, 0.48),
-    0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    0 0 0 0.5px rgba(255, 255, 255, 0.14);
 
   --coui-text-primary: rgba(255, 255, 255, 0.93);
   --coui-text-secondary: rgba(255, 255, 255, 0.62);
@@ -167,8 +206,7 @@ html[data-theme="amoled"] {
   --coui-danger: #ff4d5f;
   --coui-danger-soft: rgba(255, 77, 95, 0.18);
 
-  --coui-divider: rgba(255, 255, 255, 0.09);
-  --coui-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --coui-divider: rgba(255, 255, 255, 0.085);
   --coui-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.40);
   --coui-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.70);
 }
@@ -196,6 +234,15 @@ body {
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: contain;
   transition: background-color 0.24s ease, color 0.24s ease;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--coui-ambient-mesh);
+  pointer-events: none;
 }
 
 /* ===== Layered 6-Pass Progressive Top Blur ===== */
@@ -270,8 +317,8 @@ body {
   appearance: none;
   border: 0;
   background: var(--lg-surface-strong);
-  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
-  backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+  -webkit-backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
+  backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
   color: var(--coui-text-primary);
   width: 40px;
   height: 40px;
@@ -281,7 +328,7 @@ body {
   justify-content: center;
   cursor: pointer;
   box-shadow: var(--lg-outer-shadow), var(--lg-inner-shadow);
-  transition: transform 0.2s var(--coui-ease-spring), background-color 0.2s ease;
+  transition: transform 0.22s var(--coui-ease-spring), background-color 0.2s ease;
 }
 
 .coui-icon-btn::before {
@@ -290,7 +337,7 @@ body {
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(155deg, var(--lg-rim-top) 0%, transparent 48%, var(--lg-rim-bottom) 100%);
+  background: linear-gradient(145deg, var(--lg-rim-top) 0%, var(--lg-rim-mid) 46%, var(--lg-rim-bottom) 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -299,7 +346,7 @@ body {
 }
 
 .coui-icon-btn:active {
-  transform: scale(0.90);
+  transform: scale(0.88);
 }
 
 .coui-icon-btn svg {
@@ -321,7 +368,7 @@ body {
 .coui-main {
   max-width: 680px;
   margin: 0 auto;
-  padding: calc(var(--safe-top) + 56px) 16px calc(116px + var(--safe-bottom));
+  padding: calc(var(--safe-top) + 56px) 16px calc(118px + var(--safe-bottom));
 }
 
 .coui-page {
@@ -370,9 +417,12 @@ body {
   overflow: hidden;
   border-radius: var(--coui-radius-card);
   background: var(--coui-bg-card);
+  border: 1px solid var(--coui-card-border);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
   box-shadow: var(--coui-shadow-card), var(--coui-card-rim);
   padding: 20px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -409,21 +459,22 @@ body {
 
 .coui-hero-icon {
   position: relative;
-  width: 52px;
-  height: 52px;
-  border-radius: 18px;
+  width: 50px;
+  height: 50px;
+  border-radius: 17px;
   background: var(--hero-glow, var(--coui-accent-soft));
   color: var(--hero-color, var(--coui-accent));
+  border: 1px solid rgba(255, 255, 255, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45);
 }
 
 .coui-hero-icon svg {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
 }
 
 .coui-hero-body {
@@ -463,6 +514,9 @@ body {
 
 .coui-group {
   background: var(--coui-bg-card);
+  border: 1px solid var(--coui-card-border);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
   border-radius: var(--coui-radius-card);
   box-shadow: var(--coui-shadow-card), var(--coui-card-rim);
   overflow: hidden;
@@ -497,14 +551,13 @@ body {
 }
 
 .coui-divider.has-icon {
-  margin-inline-start: 56px;
+  margin-inline-start: 54px;
 }
 
+/* Clean COUI-style unboxed Duofill leading icons (no chunky squircle boxes) */
 .coui-item-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: var(--coui-accent-soft);
+  width: 24px;
+  height: 24px;
   color: var(--coui-accent);
   display: flex;
   align-items: center;
@@ -513,17 +566,15 @@ body {
 }
 
 .coui-item-icon svg {
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
 }
 
 .coui-item-icon.is-neutral {
-  background: var(--coui-bg-subtle);
-  color: var(--coui-text-primary);
+  color: var(--coui-text-secondary);
 }
 
 .coui-item-icon.is-success {
-  background: var(--coui-success-soft);
   color: var(--coui-success);
 }
 
@@ -630,7 +681,8 @@ html[dir="rtl"] .coui-chevron {
   height: 100%;
   border-radius: var(--coui-radius-pill);
   background: var(--coui-bg-subtle);
-  transition: background-color 0.22s var(--coui-ease-spring);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.10);
+  transition: background-color 0.22s var(--coui-ease-spring), box-shadow 0.22s ease;
 }
 
 .coui-switch-thumb {
@@ -641,7 +693,9 @@ html[dir="rtl"] .coui-chevron {
   height: 22px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.20);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.18),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
   transition: transform 0.24s var(--coui-ease-spring), width 0.16s ease;
 }
 
@@ -651,6 +705,7 @@ html[dir="rtl"] .coui-chevron {
 
 .coui-switch input:checked + .coui-switch-track {
   background: var(--coui-accent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
 .coui-switch input:checked + .coui-switch-track .coui-switch-thumb {
@@ -661,7 +716,7 @@ html[dir="rtl"] .coui-chevron {
   transform: translateX(16px);
 }
 
-/* ===== COUI Pill Buttons ===== */
+/* ===== COUI Pill Buttons (non-plasticky glass sheen) ===== */
 .coui-btn-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -671,7 +726,7 @@ html[dir="rtl"] .coui-chevron {
 
 .coui-btn {
   appearance: none;
-  border: 0;
+  border: 1px solid transparent;
   min-height: 44px;
   padding: 0 14px;
   border-radius: var(--coui-radius-pill);
@@ -696,24 +751,31 @@ html[dir="rtl"] .coui-chevron {
 }
 
 .coui-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .coui-btn-primary {
-  background: var(--coui-accent);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, transparent 100%), var(--coui-accent);
   color: var(--coui-text-on-accent);
-  box-shadow: 0 4px 14px rgba(0, 128, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 10px rgba(0, 122, 255, 0.22);
 }
 
 .coui-btn-secondary {
   background: var(--coui-bg-subtle);
   color: var(--coui-text-primary);
+  border-color: var(--coui-divider);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .coui-btn-danger {
   background: var(--coui-danger-soft);
   color: var(--coui-danger);
+  border-color: rgba(234, 52, 71, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 /* ===== COUI Segmented Control ===== */
@@ -725,11 +787,12 @@ html[dir="rtl"] .coui-chevron {
   margin: 4px 16px 14px;
   border-radius: var(--coui-radius-pill);
   background: var(--coui-bg-subtle);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .coui-seg-btn {
   appearance: none;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--coui-text-secondary);
   font-family: inherit;
@@ -741,13 +804,16 @@ html[dir="rtl"] .coui-chevron {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: background-color 0.2s var(--coui-ease-spring), color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.2s var(--coui-ease-spring), color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .coui-seg-btn.is-active {
-  background: var(--coui-bg-card);
+  background: var(--lg-surface-strong);
   color: var(--coui-accent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border-color: var(--lg-rim-mid);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 var(--lg-rim-top);
 }
 
 /* ===== Empty State ===== */
@@ -758,10 +824,10 @@ html[dir="rtl"] .coui-chevron {
 }
 
 .coui-empty-icon {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   margin: 0 auto 12px;
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--coui-bg-subtle);
   color: var(--coui-text-muted);
   display: flex;
@@ -770,8 +836,8 @@ html[dir="rtl"] .coui-chevron {
 }
 
 .coui-empty-icon svg {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
 }
 
 .coui-empty-text {
@@ -806,12 +872,12 @@ html[dir="rtl"] .coui-chevron {
   padding: 5px;
   border-radius: var(--coui-radius-pill);
   background: var(--lg-surface);
-  -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.04) contrast(1.03);
-  backdrop-filter: blur(28px) saturate(195%) brightness(1.04) contrast(1.03);
+  -webkit-backdrop-filter: blur(16px) saturate(210%) brightness(1.06) contrast(1.04);
+  backdrop-filter: blur(16px) saturate(210%) brightness(1.06) contrast(1.04);
   box-shadow: var(--lg-outer-shadow), var(--lg-inner-shadow);
   touch-action: pan-y;
   user-select: none;
-  transition: transform 0.22s var(--coui-ease-spring), box-shadow 0.22s ease;
+  transition: transform 0.24s var(--coui-ease-spring), box-shadow 0.24s ease;
 }
 
 /* Dual-peak specular rim highlight (inspired by BloomStroke / CouiEdge) */
@@ -822,9 +888,9 @@ html[dir="rtl"] .coui-chevron {
   border-radius: inherit;
   padding: 1px;
   background: linear-gradient(
-    145deg,
+    140deg,
     var(--lg-rim-top) 0%,
-    rgba(255, 255, 255, 0.04) 42%,
+    var(--lg-rim-mid) 36%,
     rgba(255, 255, 255, 0.02) 60%,
     var(--lg-rim-bottom) 100%
   );
@@ -833,7 +899,7 @@ html[dir="rtl"] .coui-chevron {
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
-  z-index: 3;
+  z-index: 4;
 }
 
 /* Interactive Spotlight glow following touch/pointer */
@@ -843,21 +909,21 @@ html[dir="rtl"] .coui-chevron {
   inset: 0;
   border-radius: inherit;
   background: radial-gradient(
-    120px circle at var(--spot-x) var(--spot-y),
+    130px circle at var(--spot-x) var(--spot-y),
     var(--lg-spotlight),
-    transparent 70%
+    transparent 68%
   );
   opacity: var(--spot-opacity);
-  transition: opacity 0.22s ease;
+  transition: opacity 0.2s ease;
   pointer-events: none;
   z-index: 1;
 }
 
 .coui-nav-capsule.is-pressed {
-  transform: scale(0.985);
+  transform: scale(1.015);
 }
 
-/* Sliding Liquid Glass Pill Indicator */
+/* Sliding Liquid Glass Lens Pill Indicator */
 .coui-nav-indicator {
   position: absolute;
   top: 5px;
@@ -865,14 +931,15 @@ html[dir="rtl"] .coui-chevron {
   width: calc((100% - 10px) / 4);
   height: calc(100% - 10px);
   border-radius: var(--coui-radius-pill);
-  background: linear-gradient(180deg, var(--lg-indicator) 0%, var(--lg-indicator-tint) 100%);
+  background: linear-gradient(180deg, var(--lg-indicator) 0%, var(--lg-indicator-bottom) 100%);
   box-shadow: var(--lg-indicator-shadow);
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
   transform: translate3d(0, 0, 0);
   transition:
     transform 0.42s cubic-bezier(0.22, 1.18, 0.36, 1),
-    background 0.24s ease;
+    background 0.22s ease,
+    box-shadow 0.22s ease;
   will-change: transform;
 }
 
@@ -882,7 +949,7 @@ html[dir="rtl"] .coui-chevron {
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(170deg, var(--lg-rim-top) 0%, transparent 55%, var(--lg-rim-bottom) 100%);
+  background: linear-gradient(165deg, var(--lg-rim-top) 0%, var(--lg-rim-mid) 48%, var(--lg-rim-bottom) 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -890,13 +957,19 @@ html[dir="rtl"] .coui-chevron {
   pointer-events: none;
 }
 
+.coui-nav-capsule.is-pressed .coui-nav-indicator,
 .coui-nav-capsule.is-dragging .coui-nav-indicator {
-  transition: none;
+  background: linear-gradient(180deg, var(--lg-indicator-pressed) 0%, transparent 100%);
+  box-shadow: var(--lg-indicator-shadow-pressed);
+}
+
+.coui-nav-capsule.is-dragging .coui-nav-indicator {
+  transition: background 0.18s ease, box-shadow 0.18s ease;
 }
 
 .coui-nav-item {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   appearance: none;
   border: 0;
   background: transparent;
@@ -911,7 +984,7 @@ html[dir="rtl"] .coui-chevron {
   justify-content: center;
   gap: 2px;
   cursor: pointer;
-  transition: color 0.2s ease, transform 0.16s var(--coui-ease-spring);
+  transition: color 0.2s ease, transform 0.18s var(--coui-ease-spring);
 }
 
 .coui-nav-item:active {
@@ -969,8 +1042,8 @@ html[dir="rtl"] .coui-chevron {
   inset: 0;
   z-index: 50;
   background: var(--coui-scrim);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.24s ease;
@@ -988,6 +1061,9 @@ html[dir="rtl"] .coui-chevron {
   width: min(100%, 540px);
   max-height: 78vh;
   background: var(--coui-bg-sheet);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  border-top: 1px solid var(--coui-card-border);
   border-radius: var(--coui-radius-sheet) var(--coui-radius-sheet) 0 0;
   box-shadow: var(--coui-shadow-sheet), var(--coui-card-rim);
   padding: 10px 0 calc(20px + var(--safe-bottom));
@@ -1087,14 +1163,14 @@ html[dir="rtl"] .coui-chevron {
   max-width: calc(100vw - 40px);
   padding: 10px 18px;
   border-radius: var(--coui-radius-pill);
-  background: rgba(24, 24, 27, 0.86);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  background: var(--lg-surface-strong);
+  -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(1.05);
+  backdrop-filter: blur(18px) saturate(200%) brightness(1.05);
+  border: 1px solid var(--lg-rim-mid);
+  color: var(--coui-text-primary);
   font-size: 13px;
-  font-weight: 500;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  font-weight: 600;
+  box-shadow: var(--lg-outer-shadow), var(--lg-inner-shadow);
   transition: opacity 0.2s ease, transform 0.24s var(--coui-ease-spring);
 }
 

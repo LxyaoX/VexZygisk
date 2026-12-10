@@ -15,11 +15,11 @@ const RTL_LANGS = new Set(['ar_EG', 'fa_IR', 'he_IL'])
 const TABS = ['home', 'modules', 'actions', 'settings']
 
 const ICONS = {
-  ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
-  partial: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-  error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
-  unknown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
-  module: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'
+  ok: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M1 12L1 11.999Q1.001 7.443 4.222 4.222Q7.444 1 12 1Q16.556 1 19.778 4.222Q23 7.444 23 12Q23 16.556 19.778 19.778Q16.556 23 12 23Q7.444 23 4.222 19.778Q1 16.556 1 12ZM11.207 15.457L16.707 9.957Q16.848 9.816 16.924 9.633Q17 9.449 17 9.25Q17 9.051 16.924 8.867Q16.848 8.684 16.707 8.543Q16.637 8.473 16.556 8.419Q16.474 8.364 16.383 8.326Q16.292 8.288 16.195 8.269Q16.099 8.25 16 8.25Q15.902 8.25 15.805 8.269Q15.708 8.288 15.617 8.326Q15.526 8.364 15.444 8.419Q15.363 8.473 15.293 8.543L10.5 13.336L8.707 11.543Q8.637 11.473 8.556 11.418Q8.474 11.364 8.383 11.326Q8.292 11.288 8.195 11.269Q8.098 11.25 8 11.25Q7.902 11.25 7.805 11.269Q7.708 11.288 7.617 11.326Q7.526 11.364 7.444 11.418Q7.363 11.473 7.293 11.543Q7.223 11.613 7.169 11.694Q7.114 11.776 7.076 11.867Q7.038 11.958 7.019 12.055Q7 12.152 7 12.25Q7 12.348 7.019 12.445Q7.038 12.542 7.076 12.633Q7.114 12.724 7.169 12.806Q7.223 12.887 7.293 12.957L9.793 15.457Q9.863 15.527 9.944 15.582Q10.026 15.636 10.117 15.674Q10.208 15.712 10.305 15.731Q10.402 15.75 10.5 15.75Q10.598 15.75 10.695 15.731Q10.792 15.712 10.883 15.674Q10.974 15.636 11.056 15.582Q11.137 15.527 11.207 15.457Z"/></svg>',
+  partial: '<svg viewBox="0 0 24 24" fill="none"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9v4M12 17h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  error: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="2"/><path d="m14.8 9.2-5.6 5.6M9.2 9.2l5.6 5.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  unknown: '<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2"/><path d="M9.2 9.2a2.9 2.9 0 0 1 5.6.9c0 1.9-2.8 2.8-2.8 2.8M12 17h.01" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>',
+  module: '<svg viewBox="0 0 24 24" fill="none"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 22V12M3.29 7 12 12l8.71-5M7.5 4.27l9 5.15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 }
 
 let currentTab = 'home'
@@ -467,7 +467,7 @@ async function refreshAll(spin = false) {
 }
 
 /* ===== Liquid Glass Navigation Bar (Sliding Indicator + Drag + Spotlight) ===== */
-function positionIndicator(fractionalIndex) {
+function positionIndicator(fractionalIndex, { pressed = false, velocity = 0 } = {}) {
   const indicator = $('nav_indicator')
   const capsule = $('nav_capsule')
   if (!indicator || !capsule) return
@@ -478,7 +478,11 @@ function positionIndicator(fractionalIndex) {
   const innerWidth = capsule.clientWidth - 10
   const itemWidth = innerWidth / TABS.length
   const x = visualIdx * itemWidth
-  indicator.style.transform = `translate3d(${x}px, 0, 0)`
+  const baseScale = pressed ? 1.12 : 1
+  const v = Math.max(-0.14, Math.min(0.14, velocity * 0.012))
+  const sx = baseScale * (1 + Math.abs(v))
+  const sy = (pressed ? 1.16 : 1) * (1 - Math.abs(v) * 0.45)
+  indicator.style.transform = `translate3d(${x}px, 0, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
 }
 
 function updateTopbarTitle() {
@@ -514,6 +518,7 @@ function setupLiquidCapsuleNav() {
   let dragging = false
   let pointerId = null
   let startX = 0
+  let lastX = 0
   let moved = false
   let dragIndex = 0
 
@@ -537,11 +542,13 @@ function setupLiquidCapsuleNav() {
   capsule.addEventListener('pointerdown', (e) => {
     pointerId = e.pointerId
     startX = e.clientX
+    lastX = e.clientX
     moved = false
     dragging = true
     capsule.classList.add('is-pressed')
     capsule.style.setProperty('--spot-opacity', '1')
     updateSpotlight(e)
+    positionIndicator(TABS.indexOf(currentTab), { pressed: true })
   })
 
   capsule.addEventListener('pointermove', (e) => {
@@ -556,8 +563,10 @@ function setupLiquidCapsuleNav() {
       capsule.setPointerCapture(pointerId)
     }
     if (moved) {
+      const velocity = e.clientX - lastX
+      lastX = e.clientX
       dragIndex = indexFromClientX(e.clientX)
-      positionIndicator(dragIndex)
+      positionIndicator(dragIndex, { pressed: true, velocity })
       const nearest = Math.round(dragIndex)
       document.querySelectorAll('.coui-nav-item').forEach((btn, i) => {
         btn.classList.toggle('is-active', i === nearest)
@@ -573,6 +582,8 @@ function setupLiquidCapsuleNav() {
     if (moved) {
       const targetIdx = Math.max(0, Math.min(TABS.length - 1, Math.round(dragIndex)))
       switchTab(TABS[targetIdx])
+    } else {
+      positionIndicator(TABS.indexOf(currentTab))
     }
   }
 
