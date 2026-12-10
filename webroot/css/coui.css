@@ -9,8 +9,10 @@
   color-scheme: light;
 
   /* Core COUI Light Palette */
-  --coui-bg-page: #f5f6f8;
+  --coui-bg-page: #f2f4f7;
   --coui-bg-card: #ffffff;
+  --coui-card-border: rgba(0, 0, 0, 0.045);
+  --coui-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.025), 0 4px 12px rgba(0, 0, 0, 0.02);
   --coui-bg-subtle: #ebedf0;
   --coui-bg-pressed: rgba(0, 0, 0, 0.045);
   --coui-bg-selected: rgba(13, 132, 255, 0.11);
@@ -66,7 +68,9 @@
 html[data-theme="dark"] {
   color-scheme: dark;
   --coui-bg-page: #0a0a0c;
-  --coui-bg-card: #19191b;
+  --coui-bg-card: #1b1b1e;
+  --coui-card-border: rgba(255, 255, 255, 0.055);
+  --coui-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   --coui-bg-subtle: #27272a;
   --coui-bg-pressed: rgba(255, 255, 255, 0.06);
   --coui-bg-selected: rgba(13, 132, 255, 0.20);
@@ -105,7 +109,9 @@ html[data-theme="dark"] {
 html[data-theme="amoled"] {
   color-scheme: dark;
   --coui-bg-page: #000000;
-  --coui-bg-card: #161618;
+  --coui-bg-card: #151517;
+  --coui-card-border: rgba(255, 255, 255, 0.065);
+  --coui-card-shadow: none;
   --coui-bg-subtle: #242427;
   --coui-bg-pressed: rgba(255, 255, 255, 0.07);
   --coui-bg-selected: rgba(13, 132, 255, 0.22);
@@ -336,6 +342,8 @@ body {
   position: relative;
   border-radius: var(--coui-radius-card);
   background: var(--coui-bg-card);
+  border: 0.5px solid var(--coui-card-border);
+  box-shadow: var(--coui-card-shadow);
   padding: 18px 20px;
   margin-bottom: 14px;
   display: flex;
@@ -410,6 +418,8 @@ body {
 
 .coui-group {
   background: var(--coui-bg-card);
+  border: 0.5px solid var(--coui-card-border);
+  box-shadow: var(--coui-card-shadow);
   border-radius: var(--coui-radius-card);
   overflow: hidden;
   padding: 2px 0;
