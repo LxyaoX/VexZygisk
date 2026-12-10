@@ -475,7 +475,7 @@ function positionIndicator(fractionalIndex, { pressed = false, velocity = 0 } = 
   const rtl = document.documentElement.dir === 'rtl'
   const idx = Math.max(0, Math.min(TABS.length - 1, fractionalIndex))
   const visualIdx = rtl ? (TABS.length - 1 - idx) : idx
-  const innerWidth = capsule.clientWidth - 10
+  const innerWidth = capsule.clientWidth - 20
   const itemWidth = innerWidth / TABS.length
   const x = visualIdx * itemWidth
   const baseScale = pressed ? 1.12 : 1
@@ -532,8 +532,8 @@ function setupLiquidCapsuleNav() {
 
   const indexFromClientX = (clientX) => {
     const rect = capsule.getBoundingClientRect()
-    const inner = Math.max(1, rect.width - 10)
-    const rel = Math.max(0, Math.min(1, (clientX - rect.left - 5) / inner))
+    const inner = Math.max(1, rect.width - 20)
+    const rel = Math.max(0, Math.min(1, (clientX - rect.left - 10) / inner))
     const raw = rel * TABS.length - 0.5
     const clamped = Math.max(0, Math.min(TABS.length - 1, raw))
     return document.documentElement.dir === 'rtl' ? (TABS.length - 1 - clamped) : clamped
