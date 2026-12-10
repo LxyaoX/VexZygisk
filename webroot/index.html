@@ -1,105 +1,378 @@
 <!DOCTYPE html>
-<html id="main_html" lang="en" dir="none">
+<html id="main_html" lang="en" dir="ltr">
   <head>
-    <meta name="viewport" content="initial-scale=1, width=device-width" />
-    <meta name="viewport" content="viewport-fit=cover" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ReZygisk</title>
 
-    <link rel="stylesheet" type="text/css" href="https://mui.kernelsu.org/internal/insets.css">
+    <link rel="stylesheet" type="text/css" href="https://mui.kernelsu.org/internal/insets.css" />
+    <link rel="stylesheet" href="fonts/header.css" />
+    <link rel="stylesheet" href="css/coui.css" />
 
-    <link rel="stylesheet" href="fonts/header.css">
-    <link rel="stylesheet" href="index.css">
-    <link rel="stylesheet" href="css/index.css">
-    <link rel="stylesheet" href="css/icons.css">
-
-    <script src="js/pages/pageLoader.js" type="module"></script>
-    <script src="js/preloader.js" type="module"></script>
+    <script>
+      (function () {
+        var mode = localStorage.getItem('/ReZygisk/theme') || 'system_based';
+        var resolved = mode;
+        if (mode === 'system_based') {
+          resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', resolved);
+        try {
+          var cfg = JSON.parse(localStorage.getItem('/ReZygisk/webui_config') || '{}');
+          if (cfg.enableSystemFont) document.documentElement.classList.add('use-system-font');
+        } catch (_) {}
+      })();
+    </script>
   </head>
-  <body id="main_body">
-    <!-- INFO: Loading screen -->
-    <div id="loading_screen">
-      <div id="backport_errorh" class="loader"></div>
+  <body>
+    <div id="loading_screen" class="coui-loading">
+      <div class="coui-spinner"></div>
     </div>
 
-    <div id="minipage_content">
-      <!-- INFO: Dynamically replaced -->
+    <!-- 6-pass layered progressive top blur from COUI-Kit -->
+    <div id="top_blur" class="coui-top-blur" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
     </div>
 
-    <div id="page_content">
-      <!-- INFO: Dynamically replaced -->
-    </div>
+    <!-- Compact TopAppBar revealed when scrolling past large title -->
+    <header id="topbar" class="coui-topbar">
+      <div id="topbar_title" class="coui-topbar-title">ReZygisk</div>
+      <button id="refresh_btn" class="coui-icon-btn" type="button" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+          <polyline points="21 3 21 9 15 9" />
+        </svg>
+      </button>
+    </header>
 
-    <!-- INFO: Bottom navbar -->
-    <div id="navbar_support_div">
-      <div id="navbar" class="radios">
-        <div class="navicon_support nav_dimc">
-          <input id="n_home" type="radio" name="navbutton" value="home"/>
-          <label class="radio nav_dimc" for="n_home">
+    <main class="coui-main">
+      <!-- ===== HOME PAGE ===== -->
+      <section id="page_home" class="coui-page is-active">
+        <div class="coui-large-header">
+          <h1 id="home_large_title" class="coui-large-title">ReZygisk</h1>
+          <p id="home_subtitle" class="coui-large-subtitle">Standalone Zygisk Implementation</p>
+        </div>
 
-            <div class="navicon_support nav_dimc" style="display: grid; place-items: center;">
-              <div class="navicon_support nav_dimc" style="display: grid; place-items: center; width: 65px;">
-                <div style="grid-area: 1 / 1;" id="ni_home"></div>
-                <div style="grid-area: 1 / 1;" id="nibg_home" class="navicon"></div>
+        <div id="hero_card" class="coui-hero-card" data-state="unknown">
+          <div id="hero_icon" class="coui-hero-icon"></div>
+          <div class="coui-hero-body">
+            <div id="rz_state" class="coui-hero-status">...</div>
+            <div id="version_code" class="coui-hero-version">...</div>
+          </div>
+        </div>
+
+        <div id="zygote_group_wrap" class="coui-group-wrap">
+          <div class="coui-group-header">
+            <span>Zygote</span>
+          </div>
+          <div class="coui-group">
+            <div id="zygote64_row" class="coui-item" style="display: none;">
+              <div class="coui-item-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="4" />
+                  <path d="M9 9h6v6H9z" />
+                </svg>
               </div>
-              <div id="nav_home_title" class="navtitle nav_dimc">Home</div>
-            </div>
-          </label>
-        </div>
-
-        <div class="navicon_support nav_dimc">
-          <input id="n_modules" type="radio" name="navbutton" value="modules"/>
-          <label class="radio nav_dimc" for="n_modules">
-
-            <div class="navicon_support nav_dimc" style="display: grid; place-items: center;">
-              <div class="navicon_support nav_dimc" style="display: grid; place-items: center; width: 65px;">
-                <div style="grid-area: 1 / 1;" id="ni_modules"></div>
-                <div style="grid-area: 1 / 1;" id="nibg_modules" class="navicon"></div>
+              <div class="coui-item-content">
+                <div class="coui-item-title">Zygote 64-bit</div>
               </div>
-              <div id="nav_modules_title" class="navtitle nav_dimc">Modules</div>
-            </div>
-          </label>
-        </div>
-
-        <div class="navicon_support nav_dimc">
-          <input id="n_actions" type="radio" name="navbutton" value="actions"/>
-          <label class="radio nav_dimc" for="n_actions">
-
-            <div class="navicon_support nav_dimc" style="display: grid; place-items: center;">
-              <div class="navicon_support nav_dimc" style="display: grid; place-items: center; width: 65px;">
-                <div style="grid-area: 1 / 1;" id="ni_actions"></div>
-                <div style="grid-area: 1 / 1;" id="nibg_actions" class="navicon"></div>
+              <div class="coui-item-trailing">
+                <span id="zygote64_badge" class="coui-badge">...</span>
               </div>
-              <div id="nav_actions_title" class="navtitle nav_dimc">Actions</div>
             </div>
-
-          </label>
-        </div>
-
-        <div class="navicon_support nav_dimc">
-          <input id="n_settings" type="radio" name="navbutton" value="settings"/>
-          <label class="radio nav_dimc" for="n_settings">
-
-            <div class="navicon_support nav_dimc" style="display: grid; place-items: center;">
-              <div class="navicon_support nav_dimc" style="display: grid; place-items: center; width: 65px;">
-                <div style="grid-area: 1 / 1;" id="ni_settings"></div>
-                <div style="grid-area: 1 / 1;" id="nibg_settings" class="navicon"></div>
+            <div id="zygote_divider" class="coui-divider has-icon" style="display: none;"></div>
+            <div id="zygote32_row" class="coui-item" style="display: none;">
+              <div class="coui-item-icon is-neutral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="4" />
+                  <path d="M9 9h6v6H9z" />
+                </svg>
               </div>
-              <div id="nav_settings_title" class="navtitle nav_dimc">Settings</div>
+              <div class="coui-item-content">
+                <div class="coui-item-title">Zygote 32-bit</div>
+              </div>
+              <div class="coui-item-trailing">
+                <span id="zygote32_badge" class="coui-badge">...</span>
+              </div>
             </div>
-          </label>
+          </div>
         </div>
-        <!-- INFO: Below are mini page options, they don't not show in the navbar. It use for a way to go back to main pages -->
-        <div style="display: none;">
-          <input id="n_mini_settings_language" style="display: none;" type="radio" name="navbutton" value="mini_settings_language"/>
-          <div id="ni_mini_settings_language" style="display: none;"></div>
-          <div id="nibg_mini_settings_language" style="display: none;"></div>
+
+        <div class="coui-group-wrap">
+          <div class="coui-group-header">
+            <span id="home_system_group_label">System</span>
+          </div>
+          <div class="coui-group">
+            <div class="coui-item">
+              <div class="coui-item-icon is-success">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="label_root_impl" class="coui-item-title">Root Implementation</div>
+                <div id="root_impl" class="coui-item-summary">...</div>
+              </div>
+            </div>
+            <div class="coui-divider has-icon"></div>
+            <div class="coui-item">
+              <div class="coui-item-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="3" />
+                  <line x1="12" y1="18" x2="12.01" y2="18" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="label_android_ver" class="coui-item-title">Android Version</div>
+                <div id="android_version_div" class="coui-item-summary">...</div>
+              </div>
+            </div>
+            <div class="coui-divider has-icon"></div>
+            <div class="coui-item">
+              <div class="coui-item-icon is-neutral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="label_kernel_ver" class="coui-item-title">Linux Kernel Version</div>
+                <div id="kernel_version_div" class="coui-item-summary">...</div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div style="display: none;">
-          <input id="n_mini_settings_theme" style="display: none;" type="radio" name="navbutton" value="mini_settings_theme"/>
-          <div id="ni_mini_settings_theme" style="display: none;"></div>
-          <div id="nibg_mini_settings_theme" style="display: none;"></div>
+      </section>
+
+      <!-- ===== MODULES PAGE ===== -->
+      <section id="page_modules" class="coui-page">
+        <div class="coui-large-header">
+          <h1 id="modules_large_title" class="coui-large-title">Modules</h1>
         </div>
+        <div class="coui-group-wrap">
+          <div class="coui-group-header">
+            <span id="modules_count_label">Zygisk</span>
+            <span id="modules_count_badge" class="coui-badge is-accent">0</span>
+          </div>
+          <div id="modules_list" class="coui-group"></div>
+        </div>
+      </section>
+
+      <!-- ===== ACTIONS PAGE ===== -->
+      <section id="page_actions" class="coui-page">
+        <div class="coui-large-header">
+          <h1 id="actions_large_title" class="coui-large-title">Actions</h1>
+        </div>
+
+        <div class="coui-group-wrap">
+          <div class="coui-group-header">
+            <span id="actions_monitor_title">Monitor</span>
+          </div>
+          <div class="coui-group">
+            <div class="coui-item">
+              <div class="coui-item-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="actions_monitor_row_title" class="coui-item-title">Monitor</div>
+                <div id="monitor_status_sub" class="coui-item-summary">zygisk-ptrace</div>
+              </div>
+              <div class="coui-item-trailing">
+                <span id="monitor_status" class="coui-badge">...</span>
+              </div>
+            </div>
+            <div class="coui-divider"></div>
+            <div class="coui-btn-row">
+              <button id="monitor_start_button" type="button" class="coui-btn coui-btn-primary">
+                <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                <span id="btn_start_text">Start</span>
+              </button>
+              <button id="monitor_pause_button" type="button" class="coui-btn coui-btn-secondary">
+                <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+                <span id="btn_pause_text">Pause</span>
+              </button>
+              <button id="monitor_stop_button" type="button" class="coui-btn coui-btn-danger">
+                <svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5" /></svg>
+                <span id="btn_stop_text">Stop</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== SETTINGS PAGE ===== -->
+      <section id="page_settings" class="coui-page">
+        <div class="coui-large-header">
+          <h1 id="settings_large_title" class="coui-large-title">Settings</h1>
+        </div>
+
+        <div class="coui-group-wrap">
+          <div class="coui-group">
+            <div id="theme_row" class="coui-item is-clickable">
+              <div class="coui-item-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="5" />
+                  <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="settings_theme_title" class="coui-item-title">Change WebUI theme</div>
+                <div id="settings_theme_desc" class="coui-item-summary">Choose your system theme for current WebUI</div>
+              </div>
+              <div class="coui-item-trailing">
+                <span id="current_theme_label"></span>
+                <svg class="coui-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+              </div>
+            </div>
+            <div id="theme_segmented" class="coui-segmented" role="radiogroup">
+              <button type="button" class="coui-seg-btn" data-theme-choice="system_based">System</button>
+              <button type="button" class="coui-seg-btn" data-theme-choice="light">Light</button>
+              <button type="button" class="coui-seg-btn" data-theme-choice="dark">Dark</button>
+              <button type="button" class="coui-seg-btn" data-theme-choice="amoled">AMOLED</button>
+            </div>
+            <div class="coui-divider has-icon"></div>
+
+            <div id="lang_row" class="coui-item is-clickable">
+              <div class="coui-item-icon is-success">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="settings_lang_title" class="coui-item-title">Change language</div>
+                <div id="settings_lang_desc" class="coui-item-summary">Change the language of the WebUI to the selected one.</div>
+              </div>
+              <div class="coui-item-trailing">
+                <span id="current_lang_label"></span>
+                <svg class="coui-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
+              </div>
+            </div>
+            <div class="coui-divider has-icon"></div>
+
+            <label class="coui-item is-clickable">
+              <div class="coui-item-icon is-neutral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="settings_fullscreen_title" class="coui-item-title">Disable fullscreen mode in WebUI</div>
+                <div id="settings_fullscreen_desc" class="coui-item-summary">This option will make the WebUI not fill the whole screen.</div>
+              </div>
+              <span class="coui-switch">
+                <input id="rz_webui_fullscreen_switch" type="checkbox" />
+                <span class="coui-switch-track"><span class="coui-switch-thumb"></span></span>
+              </span>
+            </label>
+            <div class="coui-divider has-icon"></div>
+
+            <label class="coui-item is-clickable">
+              <div class="coui-item-icon is-neutral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 7 4 4 20 4 20 7" />
+                  <line x1="9" y1="20" x2="15" y2="20" />
+                  <line x1="12" y1="4" x2="12" y2="20" />
+                </svg>
+              </div>
+              <div class="coui-item-content">
+                <div id="settings_font_title" class="coui-item-title">Enable system font</div>
+                <div id="settings_font_desc" class="coui-item-summary">This option will enable system font in current WebUI.</div>
+              </div>
+              <span class="coui-switch">
+                <input id="rz_webui_font_switch" type="checkbox" />
+                <span class="coui-switch-track"><span class="coui-switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="coui-group-wrap">
+          <div class="coui-group">
+            <div class="coui-item">
+              <div class="coui-item-content">
+                <div id="settings_mod_devs" class="coui-item-title">Module Developer(s)</div>
+                <div class="coui-item-summary">The PerformanC Organization</div>
+              </div>
+            </div>
+            <div class="coui-divider"></div>
+            <div class="coui-item">
+              <div class="coui-item-content">
+                <div id="settings_webui_devs" class="coui-item-title">WebUI Developer(s)</div>
+                <div class="coui-item-summary">COUI-Kit Design Language &amp; PerformanC</div>
+              </div>
+            </div>
+            <div class="coui-divider"></div>
+            <div class="coui-item">
+              <div class="coui-item-content">
+                <div id="settings_orig_devs" class="coui-item-title">Original Module Developer(s)</div>
+                <div class="coui-item-summary">Dr-TSNG, 5ec1cff</div>
+              </div>
+            </div>
+            <div class="coui-divider"></div>
+            <div class="coui-item">
+              <div class="coui-item-content">
+                <div id="settings_license" class="coui-item-title">Module License</div>
+                <div class="coui-item-summary">AGPL-3.0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Capsule NavigationBar (COUI-Kit) -->
+    <nav class="coui-nav-dock" aria-label="Main navigation">
+      <div class="coui-nav-capsule">
+        <button type="button" class="coui-nav-item is-active" data-tab="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9.5" />
+          </svg>
+          <span id="nav_home_title" class="coui-nav-label">Home</span>
+        </button>
+        <button type="button" class="coui-nav-item" data-tab="modules">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+            <line x1="12" y1="22.08" x2="12" y2="12" />
+          </svg>
+          <span id="nav_modules_title" class="coui-nav-label">Modules</span>
+        </button>
+        <button type="button" class="coui-nav-item" data-tab="actions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+          </svg>
+          <span id="nav_actions_title" class="coui-nav-label">Actions</span>
+        </button>
+        <button type="button" class="coui-nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span id="nav_settings_title" class="coui-nav-label">Settings</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- COUI BottomSheet -->
+    <div id="sheet_backdrop" class="coui-sheet-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="coui-sheet">
+        <div class="coui-sheet-handle"></div>
+        <h2 id="sheet_title" class="coui-sheet-title"></h2>
+        <div id="sheet_list" class="coui-sheet-list"></div>
       </div>
     </div>
+
+    <!-- COUI Floating Toast -->
+    <div id="coui_toast" class="coui-toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="js/coui-app.js"></script>
   </body>
 </html>
