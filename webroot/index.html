@@ -236,10 +236,10 @@
               </div>
             </div>
             <div id="theme_segmented" class="coui-segmented" role="radiogroup">
-              <button type="button" class="coui-seg-btn" data-theme-choice="system_based">System</button>
-              <button type="button" class="coui-seg-btn" data-theme-choice="light">Light</button>
-              <button type="button" class="coui-seg-btn" data-theme-choice="dark">Dark</button>
-              <button type="button" class="coui-seg-btn" data-theme-choice="amoled">AMOLED</button>
+              <button type="button" class="coui-seg-btn" role="radio" aria-checked="false" data-theme-choice="system_based">System</button>
+              <button type="button" class="coui-seg-btn" role="radio" aria-checked="false" data-theme-choice="light">Light</button>
+              <button type="button" class="coui-seg-btn" role="radio" aria-checked="false" data-theme-choice="dark">Dark</button>
+              <button type="button" class="coui-seg-btn" role="radio" aria-checked="false" data-theme-choice="amoled">AMOLED</button>
             </div>
             <div class="coui-divider has-icon"></div>
 
@@ -334,10 +334,10 @@
 
     <!-- Liquid Glass Floating Capsule NavigationBar -->
     <nav class="coui-nav-dock" aria-label="Main navigation">
-      <div id="nav_capsule" class="coui-nav-capsule">
+      <div id="nav_capsule" class="coui-nav-capsule" role="tablist">
         <div id="nav_indicator" class="coui-nav-indicator" aria-hidden="true"></div>
 
-        <button type="button" class="coui-nav-item is-active" data-tab="home" data-index="0">
+        <button type="button" class="coui-nav-item is-active" role="tab" aria-selected="true" data-tab="home" data-index="0">
           <span class="coui-nav-icon-wrap">
             <!-- KernelSU COUI Home Outline / Fill -->
             <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -351,7 +351,7 @@
           <span id="nav_home_title" class="coui-nav-label">Home</span>
         </button>
 
-        <button type="button" class="coui-nav-item" data-tab="modules" data-index="1">
+        <button type="button" class="coui-nav-item" role="tab" aria-selected="false" data-tab="modules" data-index="1">
           <span class="coui-nav-icon-wrap">
             <!-- KernelSU COUI Module Outline / Fill -->
             <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -367,7 +367,7 @@
           <span id="nav_modules_title" class="coui-nav-label">Modules</span>
         </button>
 
-        <button type="button" class="coui-nav-item" data-tab="actions" data-index="2">
+        <button type="button" class="coui-nav-item" role="tab" aria-selected="false" data-tab="actions" data-index="2">
           <span class="coui-nav-icon-wrap">
             <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M13 2 4.09 12.69A1 1 0 0 0 4.86 14.3H11.5L10.5 22l8.91-10.69A1 1 0 0 0 18.64 9.7H12.5Z" />
@@ -379,7 +379,7 @@
           <span id="nav_actions_title" class="coui-nav-label">Actions</span>
         </button>
 
-        <button type="button" class="coui-nav-item" data-tab="settings" data-index="3">
+        <button type="button" class="coui-nav-item" role="tab" aria-selected="false" data-tab="settings" data-index="3">
           <span class="coui-nav-icon-wrap">
             <!-- KernelSU COUI Settings Outline / Fill (bolt hex nut, evenodd transparent center) -->
             <svg class="icon-outline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -86,7 +86,9 @@ function applyTheme(mode) {
   document.documentElement.setAttribute('data-theme', resolved)
 
   document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.themeChoice === mode)
+    const active = btn.dataset.themeChoice === mode
+    btn.classList.toggle('is-active', active)
+    btn.setAttribute('aria-checked', String(active))
   })
   updateThemeLabel()
 }
@@ -262,7 +264,8 @@ async function readModuleNames(modules) {
   if (!modules.length) return []
   const cmd = modules
     .map((mod) => {
-      const propPath = `/data/adb/modules/${mod.id}/module.prop`
+      const safeId = String(mod.id).replace(/[^a-zA-Z0-9._-]/g, '')
+      const propPath = `/data/adb/modules/${safeId}/module.prop`
       return `printf % ; if test -f "${propPath}"; then /system/bin/grep '^name=' "${propPath}" | /system/bin/cut -d '=' -f 2- 2>/dev/null || true; else true; fi ; printf "\\n"`
     })
     .join(' ; ')
@@ -504,7 +507,9 @@ function switchTab(tab) {
       sec.classList.toggle('is-active', sec.id === `page_${tab}`)
     })
     document.querySelectorAll('.coui-nav-item').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.tab === tab)
+      const active = btn.dataset.tab === tab
+      btn.classList.toggle('is-active', active)
+      btn.setAttribute('aria-selected', String(active))
     })
     window.scrollTo({ top: 0, behavior: 'instant' })
     updateTopbarTitle()
@@ -658,11 +663,28 @@ function bindEvents() {
     if (e.target === $('sheet_backdrop')) closeSheet()
   })
 
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('sheet_backdrop').classList.contains('is-open')) {
+      closeSheet()
+    }
+  })
+
   // Monitor actions
+  const ctlButtons = ['monitor_start_button', 'monitor_pause_button', 'monitor_stop_button'].map($)
   const runCtl = async (cmd, optimisticCode) => {
+    ctlButtons.forEach((b) => { if (b) b.disabled = true })
     renderMonitor({ monitor: { state: optimisticCode } })
-    await exec(`/data/adb/modules/${detectedModuleId}/bin/zygisk-ptrace64 ctl ${cmd}`)
-    setTimeout(() => refreshAll(false), 450)
+    try {
+      const res = await exec(`/data/adb/modules/${detectedModuleId}/bin/zygisk-ptrace64 ctl ${cmd}`)
+      if (res && res.errno !== 0 && res.stderr) showToast(res.stderr.trim())
+    } catch (err) {
+      showToast(String(err))
+    } finally {
+      setTimeout(async () => {
+        await refreshAll(false)
+        ctlButtons.forEach((b) => { if (b) b.disabled = false })
+      }, 400)
+    }
   }
 
   $('monitor_start_button').addEventListener('click', () => runCtl('start', '0'))

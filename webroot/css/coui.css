@@ -1053,3 +1053,36 @@ html[dir="rtl"] .coui-chevron {
   border-top-color: var(--coui-accent);
   animation: coui-spin 0.75s linear infinite;
 }
+html[dir="rtl"] .coui-switch input:checked + .coui-switch-track .coui-switch-thumb {
+  transform: translateX(-20px);
+}
+
+html[dir="rtl"] .coui-switch:active input:checked + .coui-switch-track .coui-switch-thumb {
+  transform: translateX(-17px);
+}
+
+.coui-icon-btn:focus-visible,
+.coui-btn:focus-visible,
+.coui-seg-btn:focus-visible,
+.coui-nav-item:focus-visible,
+.coui-item.is-clickable:focus-visible,
+.coui-radio-row:focus-visible {
+  outline: 2px solid var(--coui-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 340px) {
+  .coui-btn-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
